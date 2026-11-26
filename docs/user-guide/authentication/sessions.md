@@ -407,6 +407,8 @@ schema change, and wants one migration. Expired rows are deleted as the store wr
 SESSION_BACKEND=redis
 # On the cache Redis; isolated from cache (0), rate limiter (1), and taskiq (3)
 SESSION_REDIS_DB=2
+# Unset: CACHE_REDIS_SSL's
+# SESSION_REDIS_SSL=false
 # Optional dedicated session Redis, e.g. rediss://user:password@host:6380/0
 # SESSION_REDIS_URL=
 

@@ -110,8 +110,9 @@ class ProductionSecurityValidator:
                                    that should prevent production deployment.
 
         Note:
-            This method only runs validation in production environments.
-            For non-production environments, it logs a debug message and returns.
+            This method runs validation in production and staging. Staging is held to a
+            subset of the critical checks, and warns only on a FRONTEND_URL that isn't HTTPS.
+            Other environments log a debug message and return.
 
             The validation process includes:
             - Critical security checks (raise exceptions)

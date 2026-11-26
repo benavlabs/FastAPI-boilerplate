@@ -249,6 +249,8 @@ CACHE_BACKEND=redis
 # Use "localhost" without Docker
 CACHE_REDIS_HOST=redis
 CACHE_REDIS_PORT=6379
+# true where the Redis speaks TLS, as a managed one usually does
+CACHE_REDIS_SSL=false
 
 # Security
 SECRET_KEY=insecure-change-this-in-production

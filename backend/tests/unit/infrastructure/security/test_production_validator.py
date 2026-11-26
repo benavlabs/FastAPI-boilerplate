@@ -627,6 +627,28 @@ class TestWhatElseProductionRefuses:
         assert any("FRONTEND_URL" in error for error in errors)
 
 
+@pytest.mark.parametrize(
+    ("url", "plaintext"),
+    [
+        ("http://app.example.com", True),
+        ("staging.internal", True),
+        ("ftp://app.example.com", True),
+        ("  http://app.example.com  ", True),
+        ("https://app.example.com", False),
+        ("HTTPS://app.example.com", False),
+        ("  https://app.example.com  ", False),
+        ("", False),
+        ("   ", False),
+    ],
+)
+def test_a_frontend_url_is_plaintext_unless_it_names_https(url: str, plaintext: bool):
+    """A link without a scheme or with another one carries its token as openly as ``http``; an empty value
+    is the other check's to refuse."""
+    settings = TestProductionSecurityValidator().create_mock_settings(FRONTEND_URL=url)
+
+    assert ProductionSecurityValidator(settings)._is_frontend_url_plaintext() is plaintext
+
+
 class TestWhatStagingRefuses:
     """Staging runs on the internet, often against a copy of production's data."""
 

@@ -2942,6 +2942,113 @@ def test_the_environment_variables_page_sets_every_redis_tls_setting():
     assert [name for name in sorted(tls) if f"`{name}`" not in production] == []
 
 
+REDIS_CONNECTIONS = {
+    "CACHE": ("CACHE_REDIS_PORT", "CACHE_REDIS_PASSWORD", "CACHE_REDIS_DB"),
+    "RATE_LIMITER": ("RATE_LIMITER_REDIS_PORT", "RATE_LIMITER_REDIS_PASSWORD", "RATE_LIMITER_REDIS_DB"),
+    "TASKIQ": ("TASKIQ_REDIS_PORT", "TASKIQ_REDIS_PASSWORD", "TASKIQ_REDIS_DB"),
+    "SESSION": ("SESSION_REDIS_HOST", "SESSION_REDIS_PORT", "SESSION_REDIS_PASSWORD", "SESSION_REDIS_DB"),
+}
+"""For each Redis connection, the settings that say a block defines it rather than only points it at a host. A
+``SESSION_REDIS_URL`` is none of them: its scheme says whether it speaks TLS."""
+
+
+def test_every_env_block_that_defines_a_redis_connection_shows_its_tls_setting():
+    """A reader copies the block as it is, and a managed Redis answers only over TLS, so a block that gives
+    a connection's port, password, database or own address shows the switch too, set or commented out."""
+    missing = [
+        (page, service)
+        for page, block in _env_blocks()
+        for service, defining in REDIS_CONNECTIONS.items()
+        if (shown := set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]*)=", block, re.M))) & set(defining)
+        and f"{service}_REDIS_SSL" not in shown
+    ]
+
+    assert missing == []
+
+
+def _checked_environments() -> set[str]:
+    """The environments the security validator runs its checks in, found by handing it a guessable secret."""
+    validator = importlib.import_module("src.infrastructure.security.production_validator")
+    config = importlib.import_module("src.infrastructure.config.base")
+    checked = set()
+    for environment in config.EnvironmentOption:
+        try:
+            validator.validate_production_security(config.CoreSettings(ENVIRONMENT=environment, SECRET_KEY="change-me"))
+        except validator.ProductionSecurityError:
+            checked.add(environment.value)
+
+    return checked
+
+
+VALIDATOR_CLAIM = "validator runs its checks"
+
+
+def test_every_page_names_the_environments_the_validator_checks():
+    """A page that tells a reader where the validator runs names the environments it really checks."""
+    checked = _checked_environments()
+    claims = [
+        (page.relative_to(REPO_ROOT).as_posix(), sentence)
+        for page in _tracked(REPO_ROOT / "docs", "*.md")
+        if page.name != "changelog.md"
+        for sentence in " ".join(page.read_text().split()).split(". ")
+        if VALIDATOR_CLAIM in sentence
+    ]
+    named = {page: set(re.findall(r"`(\w+)`", sentence.split(VALIDATOR_CLAIM, 1)[1])) for page, sentence in claims}
+
+    assert checked == {"staging", "production"}
+    assert {page for page, _ in claims} >= {"docs/user-guide/testing.md", "docs/user-guide/development.md"}
+    assert {page: environments for page, environments in named.items() if environments != checked} == {}
+
+
+def test_the_frontend_url_row_says_production_refuses_and_staging_warns_on_one_that_is_not_https(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Every recovery link is built from it, so production refuses a plaintext one; staging only warns,
+    since plenty of staging setups run on internal http."""
+    validator = importlib.import_module("src.infrastructure.security.production_validator")
+    page = (REPO_ROOT / "docs" / "user-guide" / "configuration" / "environment-variables.md").read_text()
+    row = next(line for line in page.splitlines() if line.startswith("| `FRONTEND_URL` |"))
+    plaintext = ["FRONTEND_URL=http://app.internal.example"]
+    example = ENV_EXAMPLE.read_text().splitlines()
+
+    production = _settings_read_from(monkeypatch, tmp_path / "production", example, ["ENVIRONMENT=production"], plaintext)
+    staging = _settings_read_from(monkeypatch, tmp_path / "staging", example, ["ENVIRONMENT=staging"], plaintext)
+
+    refused = validator.ProductionSecurityValidator(production)._validate_critical_security()
+    staging_refused = validator.ProductionSecurityValidator(staging)._validate_staging_security()
+    staging_warned = validator.ProductionSecurityValidator(staging)._collect_staging_warnings()
+
+    assert any("FRONTEND_URL" in error for error in refused)
+    assert not any("FRONTEND_URL" in error for error in staging_refused)
+    assert any("FRONTEND_URL" in warning for warning in staging_warned)
+    production_says, _, staging_says = row.partition("staging")
+    assert "`https://`" in production_says and "refuses" in production_says
+    assert "`https://`" in staging_says and "warns" in staging_says and "refuses" not in staging_says
+
+
+def test_a_commented_session_tls_line_says_its_fallback_and_shows_what_the_block_gives_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Left unset, ``SESSION_REDIS_SSL`` reads the setting its alias falls back to, so the line above it names
+    that one, and the value shown is the one the block's own settings give it."""
+    field = importlib.import_module("src.infrastructure.config.settings").Settings.model_fields["SESSION_REDIS_SSL"]
+    (fallback,) = field.validation_alias.choices[1:]
+    commented = [
+        (page, block, block.splitlines()[number - 1], shown)
+        for page, block in _env_blocks()
+        for number, line in enumerate(block.splitlines())
+        if (shown := re.fullmatch(r"# SESSION_REDIS_SSL=(\S+)", line))
+    ]
+
+    assert len(commented) >= 5
+    for index, (page, block, above, shown) in enumerate(commented):
+        settings = _settings_read_from(
+            monkeypatch, tmp_path / str(index), ENV_EXAMPLE.read_text().splitlines(), block.splitlines()
+        )
+        assert above == f"# Unset: {fallback}'s", page
+        assert shown[1] == str(settings.SESSION_REDIS_SSL).lower(), page
+
+
 def test_the_docker_page_is_right_that_the_check_warns_about_tls_for_the_stack_redis(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):

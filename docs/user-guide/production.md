@@ -94,6 +94,8 @@ CACHE_REDIS_SSL=true
 # Sessions: redis | database | memory, on the cache's Redis, TLS included, in their own DB
 SESSION_BACKEND=redis
 SESSION_REDIS_DB=2
+# Unset: CACHE_REDIS_SSL's
+# SESSION_REDIS_SSL=true
 # Required when serving over HTTPS
 SESSION_SECURE_COOKIES=true
 CSRF_ENABLED=true

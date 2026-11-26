@@ -120,10 +120,13 @@ FRONTEND_URL=https://staging.example.com
 # Real Redis hostnames — use separate DBs for cache/rate limit/taskiq
 CACHE_REDIS_HOST=staging-redis.example.com
 CACHE_REDIS_PASSWORD=<from secrets manager>
+CACHE_REDIS_SSL=true
 RATE_LIMITER_REDIS_HOST=staging-redis.example.com
 RATE_LIMITER_REDIS_PASSWORD=<from secrets manager>
+RATE_LIMITER_REDIS_SSL=true
 TASKIQ_REDIS_HOST=staging-redis.example.com
 TASKIQ_REDIS_PASSWORD=<from secrets manager>
+TASKIQ_REDIS_SSL=true
 
 DEFAULT_RATE_LIMIT_LIMIT=100
 DEFAULT_RATE_LIMIT_PERIOD=60
@@ -198,6 +201,8 @@ RATE_LIMITER_REDIS_PASSWORD=<from secrets manager>
 RATE_LIMITER_REDIS_SSL=true
 RATE_LIMITER_REDIS_DB=1
 SESSION_REDIS_DB=2
+# Unset: CACHE_REDIS_SSL's
+# SESSION_REDIS_SSL=true
 TASKIQ_REDIS_HOST=prod-redis.example.com
 TASKIQ_REDIS_PASSWORD=<from secrets manager>
 TASKIQ_REDIS_SSL=true

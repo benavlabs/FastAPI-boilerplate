@@ -333,8 +333,8 @@ addopts = ["-v", "--strict-markers", "--tb=short"]
 ```
 
 Nothing forces an `ENVIRONMENT` on the suite. Leave it at `local` or `development`: the production
-validator runs its checks only in `production`, so the tests aren't blocked by missing prod-only
-env vars.
+validator runs its checks only in `staging` and `production`, so the tests aren't blocked by
+missing prod-only env vars.
 
 A sane starting `tests/conftest.py`:
 

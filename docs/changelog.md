@@ -169,6 +169,14 @@ ___
 
 #### Fixed
 
+- **Every Redis block in the docs shows its TLS setting.** A block that gives a connection's port,
+  password or database, or a session's own host, now shows `CACHE_REDIS_SSL`, `RATE_LIMITER_REDIS_SSL`,
+  `TASKIQ_REDIS_SSL` or a commented `SESSION_REDIS_SSL` beside it: on the caching, rate limiting,
+  background tasks, sessions, getting-started, configuration and production pages. The staging
+  example's remote Redis connects over TLS. The Testing and Development pages say the validator checks
+  staging as well as production, and the `FRONTEND_URL` row that production refuses one that isn't `https://`
+  and staging warns on it.
+
 - **Every `.env` line in the docs is read as it is written.** The app reads its environment file
   literally, so a comment after a value is part of it; the 83 setting lines on 14 pages that carried
   one, `ENVIRONMENT=development  # development | staging | ...` among them, have their comment on

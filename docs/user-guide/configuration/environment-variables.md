@@ -132,7 +132,7 @@ FRONTEND_URL=http://localhost:3000
 | `EMAIL_BACKEND` | `console` | `console` logs each message and sends nothing; `smtp` delivers. Production refuses `console` |
 | `EMAIL_FROM` | `no-reply@localhost` | The address the account emails come from |
 | `EMAIL_FROM_NAME` | empty | The display name beside it |
-| `FRONTEND_URL` | `http://localhost:3000` | Your frontend, which the recovery links point at. Production refuses an empty or `localhost` value |
+| `FRONTEND_URL` | `http://localhost:3000` | Your frontend, which the recovery links point at. Production refuses an empty or `localhost` value and one that isn't `https://`; staging warns on one that isn't `https://` |
 
 ### SMTP
 
@@ -281,6 +281,8 @@ LOGIN_LOCKOUT_MAX_SECONDS=3600
 SESSION_BACKEND=redis
 # On the cache Redis, apart from the cache DB so a flush won't log users out
 SESSION_REDIS_DB=2
+# Unset: CACHE_REDIS_SSL's
+# SESSION_REDIS_SSL=false
 # Optional dedicated session Redis, e.g. rediss://user:password@host:6380/0
 # SESSION_REDIS_URL=
 

@@ -96,6 +96,8 @@ RATE_LIMITER_REDIS_PORT=6379
 # Rate-limiter DB (cache DB 0, sessions DB 2, taskiq DB 3)
 RATE_LIMITER_REDIS_DB=1
 RATE_LIMITER_REDIS_PASSWORD=
+# true where the Redis speaks TLS, as a managed one usually does
+RATE_LIMITER_REDIS_SSL=false
 RATE_LIMITER_REDIS_CONNECT_TIMEOUT=5
 RATE_LIMITER_REDIS_POOL_SIZE=10
 ```

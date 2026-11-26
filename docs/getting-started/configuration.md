@@ -83,6 +83,8 @@ SESSION_SECURE_COOKIES=true
 SESSION_BACKEND=redis
 # On the cache Redis, apart from the cache DB so a flush won't log users out
 SESSION_REDIS_DB=2
+# Unset: CACHE_REDIS_SSL's
+# SESSION_REDIS_SSL=false
 # Optional dedicated session Redis, e.g. rediss://user:password@host:6380/0
 # SESSION_REDIS_URL=
 
@@ -153,6 +155,8 @@ CACHE_REDIS_HOST=redis
 CACHE_REDIS_PORT=6379
 CACHE_REDIS_DB=0
 CACHE_REDIS_PASSWORD=
+# true where the Redis speaks TLS, as a managed one usually does
+CACHE_REDIS_SSL=false
 ```
 
 ### Rate Limiting
@@ -170,6 +174,8 @@ RATE_LIMITER_REDIS_HOST=redis
 RATE_LIMITER_REDIS_PORT=6379
 RATE_LIMITER_REDIS_DB=1
 RATE_LIMITER_REDIS_PASSWORD=
+# true where the Redis speaks TLS, as a managed one usually does
+RATE_LIMITER_REDIS_SSL=false
 ```
 
 API limits are resolved by `crudauth` per request from the user's tier and path. Authenticated
@@ -188,6 +194,8 @@ TASKIQ_REDIS_HOST=redis
 TASKIQ_REDIS_PORT=6379
 TASKIQ_REDIS_DB=3
 TASKIQ_REDIS_PASSWORD=
+# true where the Redis speaks TLS, as a managed one usually does
+TASKIQ_REDIS_SSL=false
 ```
 
 ### CORS

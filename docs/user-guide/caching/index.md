@@ -82,6 +82,8 @@ CACHE_REDIS_HOST=redis
 CACHE_REDIS_PORT=6379
 CACHE_REDIS_DB=0
 CACHE_REDIS_PASSWORD=
+# true where the Redis speaks TLS, as a managed one usually does
+CACHE_REDIS_SSL=false
 CACHE_REDIS_POOL_SIZE=10
 
 # Memcached backend (only in a project generated with cache.backend=memcached)

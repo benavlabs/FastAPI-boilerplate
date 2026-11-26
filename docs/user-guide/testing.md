@@ -31,7 +31,7 @@ What this gets you:
 `backend/tests/conftest.py` puts `backend/` on `sys.path` and loads the fixture
 modules `backend/tests/wiring.py` lists. Nothing forces an `ENVIRONMENT` on the suite: the settings
 accept only `local`, `development`, `staging` and `production`, and the validator runs its checks
-only in `production`.
+only in `staging` and `production`.
 
 Available test dependencies (from the backend's `dev` extra, installed by
 `uv sync --all-packages --all-extras`):

@@ -136,6 +136,8 @@ CACHE_BACKEND=redis
 CACHE_REDIS_HOST=localhost
 CACHE_REDIS_PORT=6379
 CACHE_REDIS_DB=0
+# true where the Redis speaks TLS, as a managed one usually does
+CACHE_REDIS_SSL=false
 ```
 
 ### Background Tasks (Taskiq)
@@ -147,6 +149,8 @@ TASKIQ_BROKER_TYPE=redis
 TASKIQ_REDIS_HOST=localhost
 TASKIQ_REDIS_PORT=6379
 TASKIQ_REDIS_DB=3
+# true where the Redis speaks TLS, as a managed one usually does
+TASKIQ_REDIS_SSL=false
 ```
 
 ### Rate Limiting
@@ -155,6 +159,8 @@ TASKIQ_REDIS_DB=3
 RATE_LIMITER_ENABLED=true
 RATE_LIMITER_REDIS_HOST=localhost
 RATE_LIMITER_REDIS_DB=1
+# true where the Redis speaks TLS, as a managed one usually does
+RATE_LIMITER_REDIS_SSL=false
 DEFAULT_RATE_LIMIT_LIMIT=100
 DEFAULT_RATE_LIMIT_PERIOD=60
 ```

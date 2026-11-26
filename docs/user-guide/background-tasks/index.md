@@ -100,6 +100,8 @@ TASKIQ_REDIS_PORT=6379
 # Separate DB from CACHE / SESSION / RATE_LIMITER
 TASKIQ_REDIS_DB=3
 TASKIQ_REDIS_PASSWORD=
+# true where the Redis speaks TLS, as a managed one usually does
+TASKIQ_REDIS_SSL=false
 
 # RabbitMQ broker (when TASKIQ_BROKER_TYPE=rabbitmq)
 TASKIQ_RABBITMQ_HOST=localhost
