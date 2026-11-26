@@ -21,16 +21,17 @@ ___
 
 #### Changed
 
-- **The `redis` and `rabbitmq` containers get only their own keys, and every compose command
-  passes `--env-file ./backend/.env`.** Both read the whole `backend/.env` through `env_file`, so
-  each held every secret the app has. Each now takes only what it uses through its own
-  `environment` entries: the Redis passwords and where sessions connect, and RabbitMQ's user,
-  password and vhost, which the image reads itself. Compose reads those from `backend/.env` only
-  when told to, so every compose command in the docs, the READMEs and the generated files' opening
-  comments and migrate comment is now `docker compose --env-file ./backend/.env ...`. Without the
-  flag every key would read empty and Redis would come back up without its password, so each
-  compose file requires `ENVIRONMENT` from that file and stops before it starts anything, naming the
-  command to run instead. The app containers still read the whole file.
+- **The `postgres`, `redis` and `rabbitmq` containers get only their own keys, and every compose
+  command passes `--env-file ./backend/.env`.** Each read the whole `backend/.env` through
+  `env_file`, so each held every secret the app has. Each now takes only what it uses through its
+  own `environment` entries: Postgres's user, password and database and RabbitMQ's user, password
+  and vhost, which the images read themselves, and the Redis passwords and where sessions
+  connect. Compose reads those from `backend/.env` only when told to, so every compose command in
+  the docs, the READMEs and the generated files' opening comments and migrate comment is now
+  `docker compose --env-file ./backend/.env ...`. Without the flag every key would read empty and
+  Redis would come back up without its password, so each compose file requires `ENVIRONMENT` from
+  that file and stops before it starts anything, naming the command to run instead. The app
+  containers still read the whole file.
 
 - **The `prod` and `nginx` stacks' Redis requires a password.** It used to run without one, so a
   `backend/.env` that set the passwords the production check asks for left every connection

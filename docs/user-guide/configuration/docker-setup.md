@@ -4,9 +4,11 @@ This page walks through running the boilerplate in containers. The Python projec
 `backend/`, and the image builds from the repository root: it needs the workspace's
 `pyproject.toml` and `uv.lock` as well as `backend/`. You run `docker compose` from the
 repository root too, as `docker compose --env-file ./backend/.env ...`: compose reads from that
-file the keys it hands the `redis` and `rabbitmq` containers, so they get only their own, while the
-app containers read all of it. A command without it stops before it starts anything, asking for
-`ENVIRONMENT` from that file.
+file the keys it hands the `postgres`, `redis` and `rabbitmq` containers, so they get only their
+own, while the app containers read all of it. A command without it stops before it starts
+anything, asking for `ENVIRONMENT` from that file. Don't export those keys, or `ENVIRONMENT`, in
+the shell that runs compose: a shell variable wins over `--env-file`, so the container would get
+the shell's value while the app reads the file's.
 
 !!! info "The compose file is generated, not shipped"
     No compose file is committed. `fastro make deploy local` writes one at the repository root,

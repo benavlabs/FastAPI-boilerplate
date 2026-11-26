@@ -17,8 +17,9 @@ and a compose file's opening comment goes on to name the services that project's
 compose project is named after the project's slug, `fastapi-boilerplate` here. Apart from that
 opening comment, the header line, the project name, the `redis` service of the `prod` and
 `nginx` stacks, which requires a password, the `--env-file ./backend/.env` their migrate comment
-passes and the `x-env-file` line that stops a compose command run without it, the files are byte
-for byte what the legacy deploy command wrote.
+passes, the `x-env-file` line that stops a compose command run without it and the `postgres`
+service's credentials, handed one by one, the files are byte for byte what the legacy deploy
+command wrote.
 
 It runs in the blueprint repository. In a project fastro created it exits 2 for now.
 `bp deploy generate` exits 2 too, in a project made before fastro.

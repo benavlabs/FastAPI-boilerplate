@@ -206,9 +206,11 @@ docker run -d \
 
 `fastro make deploy prod` and `fastro make deploy nginx` write a compose stack around this image. Run
 each of its commands as `docker compose --env-file ./backend/.env ...`: compose reads from that file
-the keys it hands the `redis` and `rabbitmq` containers, so they get only their own, while the app
-containers read all of it. A command without it stops before it starts anything, asking for
-`ENVIRONMENT` from that file.
+the keys it hands the `postgres`, `redis` and `rabbitmq` containers, so they get only their own,
+while the app containers read all of it. A command without it stops before it starts anything,
+asking for `ENVIRONMENT` from that file. Don't export those keys, or `ENVIRONMENT`, in the shell
+that runs compose: a shell variable wins over `--env-file`, so the container would get the shell's
+value while the app reads the file's.
 
 ### Picking a Worker Count
 

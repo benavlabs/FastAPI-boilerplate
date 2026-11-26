@@ -191,15 +191,15 @@ def test_nothing_depends_on_a_service_behind_a_profile(mode: str):
 
 
 @pytest.mark.parametrize("mode", ["local", "prod", "nginx"])
-def test_the_database_takes_its_credentials_from_the_environment_file(mode: str):
-    """Compose interpolates ``${VAR}`` from the shell, never from ``env_file``, and
-    ``environment`` wins over it: a password set in ``backend/.env``, which is where every page
-    says to set it, was replaced in the container by the literal fallback.
-    """
+def test_the_database_is_handed_its_credentials_and_nothing_else(mode: str):
+    """The image creates the user and database it is handed, so they are the ones the app connects with from
+    ``backend/.env``, which every compose command reads; the rest of the file stays out of the container."""
     postgres = _compose(mode)["services"]["postgres"]
+    handed = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
 
-    assert postgres["env_file"] == ["./backend/.env"]
-    assert "${" not in yaml.safe_dump(postgres.get("environment", {}))
+    assert "env_file" not in postgres
+    assert _environment(postgres) == {name: f"${{{name}:-{_core_default(name)}}}" for name in handed}
+    assert _read_from_env_file(postgres) == set(handed)
 
 
 @pytest.mark.parametrize("mode", ["local", "prod", "nginx"])
@@ -462,6 +462,24 @@ def test_every_compose_command_reads_the_environment_file():
 
     assert len(_pages_that_show_compose_commands()) > 10
     assert bare == []
+
+
+CORE_SETTINGS = REPO_ROOT / "backend" / "src" / "infrastructure" / "config" / "base.py"
+
+
+def _core_default(name: str) -> str:
+    """The default the core settings give ``name``, which the app connects with when ``backend/.env`` leaves it out."""
+    (default,) = [
+        node.value.value
+        for node in ast.walk(ast.parse(CORE_SETTINGS.read_text()))
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == name
+        and isinstance(node.value, ast.Constant)
+    ]
+    assert isinstance(default, str), (name, default)
+
+    return default
 
 
 def _setting_default(name: str) -> str:
@@ -897,4 +915,15 @@ def test_the_docker_and_production_pages_say_why_every_command_reads_the_environ
     saying = [sentence for sentence in sentences if f"`docker compose {ENV_FILE_FLAG} ...`" in sentence]
 
     assert saying
-    assert any("`redis`" in sentence and "`rabbitmq`" in sentence for sentence in saying)
+    assert any(all(f"`{name}`" in sentence for name in ("postgres", "redis", "rabbitmq")) for sentence in saying)
+
+
+@pytest.mark.parametrize("page", [DOCKER_PAGE, PRODUCTION_PAGE], ids=lambda page: page.name)
+def test_the_docker_and_production_pages_warn_that_a_shell_variable_wins_over_the_environment_file(page: Path):
+    """Compose takes an exported variable over ``--env-file``, so a container would get a value the app doesn't."""
+    sentences = " ".join(page.read_text().split()).split(". ")
+
+    assert any(
+        "export" in sentence and "shell" in sentence and "`--env-file`" in sentence and "`ENVIRONMENT`" in sentence
+        for sentence in sentences
+    )
