@@ -11,7 +11,7 @@ Before diving deeper, verify everything is working.
 === "Docker Compose"
 
     ```bash
-    docker compose ps
+    docker compose --env-file ./backend/.env ps
     ```
 
     You should see the `api`, `worker`, `postgres` and `redis` services in `running` state.
@@ -53,7 +53,7 @@ Check that tables were created:
 === "Docker Compose"
 
     ```bash
-    docker compose exec postgres psql -U postgres -d postgres -c "\dt"
+    docker compose --env-file ./backend/.env exec postgres psql -U postgres -d postgres -c "\dt"
     ```
 
 === "Local with uv"
@@ -78,7 +78,7 @@ The admin credentials come from `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_USERNAME`, a
 === "Docker Compose"
 
     ```bash
-    docker compose exec api python -m scripts.setup_initial_data
+    docker compose --env-file ./backend/.env exec api python -m scripts.setup_initial_data
     ```
 
 === "Local with uv"
@@ -226,7 +226,7 @@ For a step-by-step walkthrough of adding a new module, see the [Development Guid
 === "Docker Compose"
 
     ```bash
-    docker compose logs -f api
+    docker compose --env-file ./backend/.env logs -f api
     ```
 
 === "Local with uv"
@@ -236,7 +236,7 @@ For a step-by-step walkthrough of adding a new module, see the [Development Guid
 ### Database Logs
 
 ```bash
-docker compose logs -f postgres
+docker compose --env-file ./backend/.env logs -f postgres
 ```
 
 ### Run Migrations Manually
@@ -253,8 +253,8 @@ uv run --no-sync alembic upgrade head
 From the repository root, where `docker-compose.yml` is:
 
 ```bash
-docker compose down -v   # ⚠️ wipes the database volume
-docker compose up
+docker compose --env-file ./backend/.env down -v   # ⚠️ wipes the database volume
+docker compose --env-file ./backend/.env up
 ```
 
 ## Next Steps

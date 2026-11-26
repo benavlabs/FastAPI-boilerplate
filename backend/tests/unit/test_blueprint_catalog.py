@@ -3167,12 +3167,13 @@ def _git_ignores(gitignore: Path, path: str, tmp_path: Path) -> bool:
 
 def test_the_production_page_runs_the_env_file_its_checklist_writes(tmp_path: Path):
     """Its commands run from the repository root, the build context they give, so the file the
-    checklist has the reader write sits next to ``backend/.env.example`` and every ``--env-file``
-    names that one path. The file holds production secrets, so a generated project's ``.gitignore``
+    checklist has the reader write sits next to ``backend/.env.example`` and every ``docker run``
+    ``--env-file`` names that one path; a compose command's ``--env-file`` names the generated
+    stack's ``backend/.env``. The file holds production secrets, so a generated project's ``.gitignore``
     and a clone's both ignore it, as the checklist says."""
     page = PRODUCTION_PAGE.read_text()
     builds = re.findall(r"^docker build .*$", page, re.M)
-    env_files = set(re.findall(r"--env-file[= ](\S+)", page))
+    env_files = set(re.findall(r"(?<!docker compose )--env-file[= ](\S+)", page))
     checklist = page.split("## Production `.env` Checklist\n", 1)[1].split("\n## ", 1)[0]
 
     assert builds

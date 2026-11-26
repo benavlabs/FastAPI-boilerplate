@@ -278,7 +278,7 @@ uv run --no-sync python -c "from src.infrastructure.config.settings import get_s
 ### Login form keeps rejecting credentials
 - Confirm `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `backend/.env` match what you're typing
 - Restart the app after changing env vars (settings are read at startup)
-- If running in Docker, confirm the env vars are actually reaching the container (`docker compose exec api env | grep ADMIN_`)
+- If running in Docker, confirm the env vars are actually reaching the container (`docker compose --env-file ./backend/.env exec api env | grep ADMIN_`)
 
 ### Admin session keeps logging out
 The cookie expires 8 hours after login. To change that, edit `SESSION_MAX_AGE_SECONDS` in

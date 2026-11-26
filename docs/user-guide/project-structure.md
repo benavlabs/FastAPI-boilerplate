@@ -246,7 +246,7 @@ such a row answers `500` on. Run it once after upgrading, from `backend/`:
 uv run --no-sync python scripts/cleanup_api_key_json.py
 
 # or in the container, whose working directory is /app/src
-docker compose exec api python -m scripts.cleanup_api_key_json
+docker compose --env-file ./backend/.env exec api python -m scripts.cleanup_api_key_json
 ```
 
 It reports how many rows each column was repaired in, changes nothing else, and is safe to run
@@ -261,7 +261,7 @@ and adds the `ix_user_email_lower` unique index over it:
 uv run --no-sync python scripts/canonicalize_emails.py
 
 # or in the container, whose working directory is /app/src
-docker compose exec api python -m scripts.canonicalize_emails
+docker compose --env-file ./backend/.env exec api python -m scripts.canonicalize_emails
 ```
 
 While two accounts hold one address once case and whitespace are ignored it changes nothing, names

@@ -103,7 +103,7 @@ Get up and running in less than 5 minutes. Pick whichever fits your workflow:
     uv sync --all-packages --all-extras
     uv run --no-sync fastro make deploy local  # writes docker-compose.yml at the repo root
     cp backend/.env.example backend/.env  # then edit values as needed
-    docker compose up
+    docker compose --env-file ./backend/.env up
     ```
 
 Your API will be available at `http://localhost:8000/docs`

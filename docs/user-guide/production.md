@@ -204,6 +204,12 @@ docker run -d \
     myapp-api:1.0.0
 ```
 
+`fastro make deploy prod` and `fastro make deploy nginx` write a compose stack around this image. Run
+each of its commands as `docker compose --env-file ./backend/.env ...`: compose reads from that file
+the keys it hands the `redis` and `rabbitmq` containers, so they get only their own, while the app
+containers read all of it. A command without it stops before it starts anything, asking for
+`ENVIRONMENT` from that file.
+
 ### Picking a Worker Count
 
 Rough rule: `2 × CPU cores + 1` for I/O-bound workloads, fewer for CPU-bound. Each worker is a separate process; they don't share memory. Caches and DB pools are per-worker — bring `POSTGRES_POOL_SIZE` down if you're scaling workers up.

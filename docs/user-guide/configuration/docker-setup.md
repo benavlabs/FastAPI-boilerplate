@@ -3,7 +3,10 @@
 This page walks through running the boilerplate in containers. The Python project lives at
 `backend/`, and the image builds from the repository root: it needs the workspace's
 `pyproject.toml` and `uv.lock` as well as `backend/`. You run `docker compose` from the
-repository root too.
+repository root too, as `docker compose --env-file ./backend/.env ...`: compose reads from that
+file the keys it hands the `redis` and `rabbitmq` containers, so they get only their own, while the
+app containers read all of it. A command without it stops before it starts anything, asking for
+`ENVIRONMENT` from that file.
 
 !!! info "The compose file is generated, not shipped"
     No compose file is committed. `fastro make deploy local` writes one at the repository root,
@@ -16,7 +19,7 @@ repository root too.
 cp backend/.env.example backend/.env
 # edit backend/.env (set SECRET_KEY, change default DB password, etc.)
 uv run --no-sync fastro make deploy local
-docker compose up --build
+docker compose --env-file ./backend/.env up --build
 ```
 
 ## Dockerfile Architecture
@@ -107,7 +110,7 @@ For production, generate the `prod` or `nginx` stack instead of editing this one
 ### `worker`: Taskiq Worker
 
 The same image, running `taskiq worker src.infrastructure.taskiq.worker:default_broker --reload`.
-Scale it with `docker compose up --scale worker=3`.
+Scale it with `docker compose --env-file ./backend/.env up --scale worker=3`.
 
 ### `scheduler`: Taskiq Scheduler
 
@@ -154,7 +157,8 @@ user, password and vhost that `TASKIQ_RABBITMQ_USER`, `TASKIQ_RABBITMQ_PASSWORD`
 The file sets `TASKIQ_RABBITMQ_HOST=rabbitmq` on the app containers, which wait on its healthcheck,
 and keeps the queues in the named volume `rabbitmq-data`. The image creates that user only when
 `rabbitmq-data` is empty: after changing them in `backend/.env`, change the user with `rabbitmqctl`
-inside the container, or start over with `docker compose down -v`, which deletes the queued tasks.
+inside the container, or start over with `docker compose --env-file ./backend/.env down -v`,
+which deletes the queued tasks.
 
 ## Optional Services
 
@@ -181,7 +185,7 @@ Run Alembic migrations before the app starts:
 ```
 
 ```bash
-docker compose run --rm migrate
+docker compose --env-file ./backend/.env run --rm migrate
 ```
 
 ### Initial Setup Job
@@ -205,7 +209,7 @@ Create the first admin user and default tier on a fresh DB:
 ```
 
 ```bash
-docker compose run --rm setup
+docker compose --env-file ./backend/.env run --rm setup
 ```
 
 ### pgAdmin
@@ -233,30 +237,30 @@ Visit <http://localhost:5050>, log in, and add a server with hostname `postgres`
 # from the repository root, where the generated compose file lives
 
 # Bring everything up (foreground, attached logs)
-docker compose up
+docker compose --env-file ./backend/.env up
 
 # Detached
-docker compose up -d
+docker compose --env-file ./backend/.env up -d
 
 # Rebuild after dependency changes
-docker compose up --build
+docker compose --env-file ./backend/.env up --build
 
 # Logs for a specific service
-docker compose logs -f api
+docker compose --env-file ./backend/.env logs -f api
 
 # Open a shell inside the app container
-docker compose exec api bash
+docker compose --env-file ./backend/.env exec api bash
 
 # Run a one-off command
-docker compose exec api uv run --no-sync alembic upgrade head
-docker compose exec postgres psql -U postgres
-docker compose exec redis redis-cli
+docker compose --env-file ./backend/.env exec api uv run --no-sync alembic upgrade head
+docker compose --env-file ./backend/.env exec postgres psql -U postgres
+docker compose --env-file ./backend/.env exec redis redis-cli
 
 # Stop everything
-docker compose down
+docker compose --env-file ./backend/.env down
 
 # Stop and wipe volumes (⚠️ deletes data)
-docker compose down -v
+docker compose --env-file ./backend/.env down -v
 ```
 
 ## Production-Style Setup
@@ -275,21 +279,21 @@ For a more production-like local stack:
 ### Container won't start
 
 ```bash
-docker compose logs api
-docker compose build --no-cache api
+docker compose --env-file ./backend/.env logs api
+docker compose --env-file ./backend/.env build --no-cache api
 ```
 
 ### Database connection refused
 
 ```bash
 # Is the database service up?
-docker compose ps postgres
+docker compose --env-file ./backend/.env ps postgres
 
 # Can the api container resolve "postgres"?
-docker compose exec api python -c "import socket; print(socket.gethostbyname('postgres'))"
+docker compose --env-file ./backend/.env exec api python -c "import socket; print(socket.gethostbyname('postgres'))"
 
 # Inspect its logs
-docker compose logs postgres
+docker compose --env-file ./backend/.env logs postgres
 ```
 
 ### Code changes not picking up
@@ -308,9 +312,9 @@ ports:
 ### Resetting everything
 
 ```bash
-docker compose down -v        # wipes volumes
-docker compose build --no-cache
-docker compose up
+docker compose --env-file ./backend/.env down -v        # wipes volumes
+docker compose --env-file ./backend/.env build --no-cache
+docker compose --env-file ./backend/.env up
 ```
 
 ## Best Practices

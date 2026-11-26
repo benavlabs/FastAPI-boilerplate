@@ -23,9 +23,9 @@ uv run --no-sync fastapi dev src/interfaces/main.py
 If you're using Docker, from the repository root:
 
 ```bash
-docker compose up -d                # API + Postgres + Redis
-docker compose logs -f api          # tail the api logs
-docker compose exec api bash        # shell into the api container
+docker compose --env-file ./backend/.env up -d                # API + Postgres + Redis
+docker compose --env-file ./backend/.env logs -f api          # tail the api logs
+docker compose --env-file ./backend/.env exec api bash        # shell into the api container
 ```
 
 The service names depend on your `docker-compose.yml`; the `api` name is conventional.
@@ -281,7 +281,7 @@ Statements are logged without their parameter values, which is deliberate — a 
 ### Inspect rate-limit and cache state
 
 ```bash
-docker compose exec redis redis-cli
+docker compose --env-file ./backend/.env exec redis redis-cli
 > SELECT 0                           # cache DB
 > KEYS '*'
 > SELECT 1                           # rate-limiter DB

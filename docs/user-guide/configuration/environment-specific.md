@@ -264,13 +264,13 @@ For Compose, use overlay files:
 
 ```bash
 # Development: docker-compose.yml + docker-compose.override.yml (auto-loaded)
-docker compose up
+docker compose --env-file ./backend/.env up
 
 # Staging
-docker compose -f docker-compose.yml -f docker-compose.staging.yml up
+docker compose --env-file ./backend/.env -f docker-compose.yml -f docker-compose.staging.yml up
 
 # Production
-docker compose -f docker-compose.yml -f docker-compose.production.yml up
+docker compose --env-file ./backend/.env -f docker-compose.yml -f docker-compose.production.yml up
 ```
 
 The override files only need to specify what *changes* (target stage, removed dev volumes, scaling, secrets), not the full service definition.

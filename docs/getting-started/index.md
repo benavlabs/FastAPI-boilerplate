@@ -87,7 +87,7 @@ Pick whichever workflow fits you:
     From the repository root:
 
     ```bash
-    docker compose up
+    docker compose --env-file ./backend/.env up
     ```
 
     This brings up:

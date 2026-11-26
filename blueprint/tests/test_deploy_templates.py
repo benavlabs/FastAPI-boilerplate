@@ -372,29 +372,96 @@ def test_without_the_choice_no_app_container_names_its_service(mode: str):
 
 TASKIQ_SETTINGS = REPO_ROOT / "backend" / "src" / "infrastructure" / "taskiq" / "settings.py"
 
-BROKER_START = r'((?:RABBITMQ_DEFAULT_\w+="\$\$\{TASKIQ_RABBITMQ_\w+:-[^"]*\}" )+)exec docker-entrypoint\.sh rabbitmq-server'
-"""Assignments that prefix the ``exec``, so the image's entrypoint is started with them in its environment."""
+ENV_FILE_FLAG = "--env-file ./backend/.env"
+"""What every compose command passes, so compose reads the values a service is handed from ``backend/.env``."""
+
+
+def _environment(service: dict) -> dict[str, str | None]:
+    """A service's environment entries, a valueless one included: compose fills that one from ``--env-file`` too."""
+    environment = service.get("environment", {})
+    assert isinstance(environment, dict)
+    return environment
+
+
+def _read_from_env_file(service: dict) -> set[str]:
+    """Every variable a service's rendered definition has compose read, wherever it sits."""
+    return set(re.findall(r"(?<!\$)\$\{(\w+)", yaml.safe_dump(service)))
 
 
 @pytest.mark.parametrize("mode", MODES)
-def test_the_broker_takes_its_credentials_from_the_environment_file(mode: str):
+def test_the_broker_is_handed_its_credentials_and_nothing_else(mode: str):
     """The image creates the user it is handed, so it has to be the one the app logs in as from ``backend/.env``;
-    compose would read ``${VAR}`` from the shell instead.
-    """
+    each comes through its own entry, and the rest of the file stays out of the container."""
     rabbitmq = _compose(mode, services=(*TASKIQ_SERVICES, "rabbitmq"))["services"]["rabbitmq"]
-    shell, flag, script = rabbitmq["entrypoint"]
-    handed = re.fullmatch(BROKER_START, script)
 
-    assert (shell, flag) == ("sh", "-c")
-    assert "command" not in rabbitmq
-    assert rabbitmq["env_file"] == ["./backend/.env"]
-    assert not re.search(r"(?<!\$)\$\{", yaml.safe_dump(rabbitmq))
-    assert handed is not None
-    assert re.findall(r'(RABBITMQ_DEFAULT_\w+)="\$\$\{(TASKIQ_RABBITMQ_\w+):-([^"]*)\}"', handed[1]) == [
-        ("RABBITMQ_DEFAULT_USER", "TASKIQ_RABBITMQ_USER", _setting_default("TASKIQ_RABBITMQ_USER")),
-        ("RABBITMQ_DEFAULT_PASS", "TASKIQ_RABBITMQ_PASSWORD", _setting_default("TASKIQ_RABBITMQ_PASSWORD")),
-        ("RABBITMQ_DEFAULT_VHOST", "TASKIQ_RABBITMQ_VHOST", _setting_default("TASKIQ_RABBITMQ_VHOST")),
+    assert "env_file" not in rabbitmq
+    assert "entrypoint" not in rabbitmq and "command" not in rabbitmq
+    assert _environment(rabbitmq) == {
+        "RABBITMQ_DEFAULT_USER": f"${{TASKIQ_RABBITMQ_USER:-{_setting_default('TASKIQ_RABBITMQ_USER')}}}",
+        "RABBITMQ_DEFAULT_PASS": f"${{TASKIQ_RABBITMQ_PASSWORD:-{_setting_default('TASKIQ_RABBITMQ_PASSWORD')}}}",
+        "RABBITMQ_DEFAULT_VHOST": f"${{TASKIQ_RABBITMQ_VHOST:-{_setting_default('TASKIQ_RABBITMQ_VHOST')}}}",
+    }
+    assert _read_from_env_file(rabbitmq) == {"TASKIQ_RABBITMQ_USER", "TASKIQ_RABBITMQ_PASSWORD", "TASKIQ_RABBITMQ_VHOST"}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_compose_command_without_the_environment_file_stops_before_it_starts_anything(mode: str):
+    """Without the flag every key would read empty, and Redis would come back up without its password, so the
+    file requires a value ``backend/.env.example`` always sets and says what to run instead."""
+    compose = _compose(mode)
+    required = {
+        name: re.fullmatch(r"\$\{(\w+):\?(.+)\}", str(value))
+        for name, value in compose.items()
+        if name.startswith("x-") and ":?" in str(value)
+    }
+    shipped = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", (REPO_ROOT / "backend" / ".env.example").read_text(), re.M))
+
+    assert len(required) == 1
+    ((_, guard),) = required.items()
+    assert guard is not None and guard[1] in shipped
+    assert f"docker compose {ENV_FILE_FLAG}" in guard[2]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_each_app_container_still_reads_the_whole_environment_file(mode: str):
+    """The app's own settings come from all of ``backend/.env``."""
+    compose = _compose(mode, services=(*TASKIQ_SERVICES, "rabbitmq"))
+    app_containers = [name for name in (*APP_CONTAINERS, "migrate") if name in compose["services"]]
+
+    assert set(app_containers) >= {"api", "worker", "scheduler"}
+    assert all(compose["services"][name]["env_file"] == ["./backend/.env"] for name in app_containers)
+
+
+def _pages_that_show_compose_commands() -> list[Path]:
+    """Every file a reader runs compose from: each Markdown page but the changelog, what ships to a generated
+    project, the deploy templates and ``backend/.env.example``."""
+    tracked = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout
+    return [
+        REPO_ROOT / name
+        for name in tracked.splitlines()
+        if (name.endswith(".md") and name != "docs/changelog.md")
+        or name.startswith(("blueprint/overlay/", "blueprint/templates/deploy/"))
+        or name == "backend/.env.example"
     ]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_each_compose_file_says_in_its_opening_comment_how_to_run_it(mode: str):
+    assert f"`docker compose {ENV_FILE_FLAG} ...`" in _header(_render(f"{mode}/docker-compose.yml.j2"))
+
+
+def test_every_compose_command_reads_the_environment_file():
+    """Compose reads the redis and rabbitmq containers' keys from ``backend/.env`` only when told to, so a
+    command without the flag starts them without their passwords."""
+    bare = [
+        (page.relative_to(REPO_ROOT).as_posix(), " ".join(command.split()))
+        for page in _pages_that_show_compose_commands()
+        for command in re.findall(r"docker[\s-]+compose\s+(?![`\s#]|-\s)(--?[a-z][\w.-]*(?:\s+\S+)?|\S+)", page.read_text())
+        if not re.match(rf"{re.escape(ENV_FILE_FLAG)}(?![\w./-])", " ".join(command.split()))
+    ]
+
+    assert len(_pages_that_show_compose_commands()) > 10
+    assert bare == []
 
 
 def _setting_default(name: str) -> str:
@@ -461,7 +528,7 @@ def test_the_docker_page_says_how_to_change_the_broker_user_once_it_exists():
 
     assert entry is not None
     assert "`rabbitmqctl`" in entry[0]
-    assert "`docker compose down -v`" in entry[0]
+    assert f"`docker compose {ENV_FILE_FLAG} down -v`" in entry[0]
 
 
 PRODUCTION_MODES = ("prod", "nginx")
@@ -520,16 +587,32 @@ def _redis_start(mode: str, tmp_path: Path, **environment: str) -> subprocess.Co
     )
 
 
+REDIS_HANDED = {
+    *(f"{service}_REDIS_PASSWORD" for service in ("CACHE", "RATE_LIMITER", "TASKIQ", "SESSION")),
+    "SESSION_REDIS_URL",
+    "SESSION_REDIS_HOST",
+}
+"""What the stack's Redis reads from ``backend/.env``: the passwords, and where sessions connect."""
+
+
 @pytest.mark.parametrize("mode", PRODUCTION_MODES)
-def test_a_production_stack_reads_its_redis_password_from_the_environment_file(mode: str):
-    """Compose would read ``${VAR}`` from the shell that runs it, so every one is escaped and the container
-    reads it from ``backend/.env``; the image's own entrypoint starts Redis, so it still drops root."""
+def test_a_production_stack_redis_is_handed_its_passwords_and_nothing_else(mode: str):
+    """Each key comes through its own entry, so the rest of ``backend/.env`` stays out of the container; the
+    script reads them escaped, and the image's own entrypoint starts Redis, so it still drops root."""
     redis = _redis(mode)
 
-    assert redis["env_file"] == ["./backend/.env"]
-    assert "command" not in redis
-    assert not re.search(r"(?<!\$)\$\{", yaml.safe_dump(redis))
+    assert "env_file" not in redis and "command" not in redis
+    assert _environment(redis) == {name: f"${{{name}:-}}" for name in REDIS_HANDED}
+    assert _read_from_env_file(redis) == REDIS_HANDED
+    assert set(_redis_password_settings()) <= REDIS_HANDED
     assert redis["entrypoint"][:2] == ["sh", "-c"]
+
+
+def test_the_local_stack_redis_reads_nothing_from_the_environment_file():
+    redis = _redis("local")
+
+    assert "env_file" not in redis and "environment" not in redis
+    assert _read_from_env_file(redis) == set()
 
 
 @pytest.mark.parametrize("name", _redis_password_settings())
@@ -806,3 +889,12 @@ def test_the_production_page_says_what_needs_the_scheduler():
     assert "`schedule`" in prose
     assert f"`{cleanup}`" in prose
     assert f"`{delay}`" in prose
+
+
+@pytest.mark.parametrize("page", [DOCKER_PAGE, PRODUCTION_PAGE], ids=lambda page: page.name)
+def test_the_docker_and_production_pages_say_why_every_command_reads_the_environment_file(page: Path):
+    sentences = " ".join(page.read_text().split()).split(". ")
+    saying = [sentence for sentence in sentences if f"`docker compose {ENV_FILE_FLAG} ...`" in sentence]
+
+    assert saying
+    assert any("`redis`" in sentence and "`rabbitmq`" in sentence for sentence in saying)

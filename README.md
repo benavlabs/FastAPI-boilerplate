@@ -146,7 +146,7 @@ uv run --no-sync fastro env validate                    # audit .env against the
 Bring it up:
 
 ```bash
-docker compose up --build
+docker compose --env-file ./backend/.env up --build
 # → http://127.0.0.1:8000  (Swagger at /docs)
 ```
 

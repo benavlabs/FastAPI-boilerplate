@@ -271,7 +271,7 @@ With these settings, start the app:
 === "Docker Compose"
 
     ```bash
-    docker compose up
+    docker compose --env-file ./backend/.env up
     ```
 
 For the full reference and advanced settings, see [User Guide → Configuration](../user-guide/configuration/index.md).

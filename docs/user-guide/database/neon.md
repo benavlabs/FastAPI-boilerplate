@@ -7,7 +7,7 @@
 
 ## When it's a good fit
 
-- **You don't want a Postgres container.** No `docker compose up` for the database, no volume to reset.
+- **You don't want a Postgres container.** No `docker compose --env-file ./backend/.env up` for the database, no volume to reset.
 - **Preview environments.** Each Neon branch is a copy-on-write clone of your data, created in seconds — one database per PR, per developer, per test run.
 - **Bursty or low-traffic APIs.** Compute suspends while idle, so a staging environment nobody touched all weekend costs nothing to keep around.
 

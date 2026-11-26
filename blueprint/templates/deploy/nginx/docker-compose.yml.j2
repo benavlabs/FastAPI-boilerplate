@@ -2,13 +2,15 @@
 # Production stack: nginx reverse proxy + migration runner + API{% if "worker" in services %} + Taskiq worker{% endif %}{% if "scheduler" in services %} + scheduler{% endif %}{% if "memcached" in services %} + Memcached{% endif %}{% if "rabbitmq" in services %} + RabbitMQ{% endif %} + Postgres + Redis.
 # Public traffic enters on port 80 (and 443 once you wire TLS); the
 # API container only exposes itself on the internal compose network.
+# Run each compose command as `docker compose --env-file ./backend/.env ...`.
 
 name: {{ project.slug }}
+x-env-file: "${ENVIRONMENT:?set ENVIRONMENT in backend/.env and run compose as docker compose --env-file ./backend/.env}"
 
 services:
   # One-shot, and nothing waits on it: run it and only then restart the rest, so a
   # migration that fails leaves the old code serving on the old schema.
-  #     docker compose --profile migrate run --rm migrate
+  #     docker compose --env-file ./backend/.env --profile migrate run --rm migrate
   migrate:
     build:
       context: .
@@ -155,16 +157,10 @@ services:
   rabbitmq:
     image: rabbitmq:4-alpine
     hostname: rabbitmq
-    env_file:
-      - ./backend/.env
-    entrypoint:
-      - sh
-      - -c
-      - >-
-        RABBITMQ_DEFAULT_USER="$${TASKIQ_RABBITMQ_USER:-guest}"
-        RABBITMQ_DEFAULT_PASS="$${TASKIQ_RABBITMQ_PASSWORD:-guest}"
-        RABBITMQ_DEFAULT_VHOST="$${TASKIQ_RABBITMQ_VHOST:-/}"
-        exec docker-entrypoint.sh rabbitmq-server
+    environment:
+      RABBITMQ_DEFAULT_USER: ${TASKIQ_RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${TASKIQ_RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_DEFAULT_VHOST: ${TASKIQ_RABBITMQ_VHOST:-/}
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -200,8 +196,13 @@ services:
 
   redis:
     image: redis:7-alpine
-    env_file:
-      - ./backend/.env
+    environment:
+      CACHE_REDIS_PASSWORD: ${CACHE_REDIS_PASSWORD:-}
+      RATE_LIMITER_REDIS_PASSWORD: ${RATE_LIMITER_REDIS_PASSWORD:-}
+      TASKIQ_REDIS_PASSWORD: ${TASKIQ_REDIS_PASSWORD:-}
+      SESSION_REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD:-}
+      SESSION_REDIS_URL: ${SESSION_REDIS_URL:-}
+      SESSION_REDIS_HOST: ${SESSION_REDIS_HOST:-}
     entrypoint:
       - sh
       - -c

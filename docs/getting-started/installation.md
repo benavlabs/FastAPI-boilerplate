@@ -56,7 +56,7 @@ Docker Compose handles every service for you (Postgres + Redis + the app).
 5. **Bring up the stack**, from the repo root:
 
     ```bash
-    docker compose up
+    docker compose --env-file ./backend/.env up
     ```
 
 6. **Verify it's running**:
@@ -318,10 +318,10 @@ redis-server
 From the repository root, where `docker-compose.yml` is:
 
 ```bash
-docker compose down       # stop containers
-docker compose down -v    # also delete volumes (⚠️ wipes data)
-docker compose build --no-cache
-docker compose up
+docker compose --env-file ./backend/.env down       # stop containers
+docker compose --env-file ./backend/.env down -v    # also delete volumes (⚠️ wipes data)
+docker compose --env-file ./backend/.env build --no-cache
+docker compose --env-file ./backend/.env up
 ```
 
 ## Next Steps

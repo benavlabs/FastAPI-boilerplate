@@ -145,9 +145,9 @@ A limit stored before this vocabulary existed — anything outside those three n
 isn't a positive whole number — reads back as it is and counts for nothing, the way a stored
 permission the registry no longer knows grants nothing.
 `uv run --no-sync python scripts/cleanup_api_key_json.py` from `backend/`, or
-`docker compose exec api python -m scripts.cleanup_api_key_json` in the container, rewrites those
-rows: it keeps the windows the limiter
-counts and drops the rest, so what remains is exactly what gets enforced. It logs what each key
+`docker compose --env-file ./backend/.env exec api python -m scripts.cleanup_api_key_json` in the
+container, rewrites those rows: it keeps the windows the limiter counts and drops the rest, so
+what remains is exactly what gets enforced. It logs what each key
 lost, so a limit that was meant — `{"requests_per_day": "1000"}`, say, which was never enforced
 because the count is a string — can be set again as a number. A key whose row holds one of those
 shapes answers `401` at authentication, with a warning naming the key, rather than answering `500`
@@ -284,10 +284,10 @@ so a key that is revoked or has expired costs nothing, and a key that gets used 
 then on.
 
 `uv run --no-sync python scripts/revoke_scrypt_api_keys.py` from `backend/`, or
-`docker compose exec api python -m scripts.revoke_scrypt_api_keys` in the container, names the keys
-still stored that way with the prefix and the name their owners see, so the owners can be told to
-mint new ones. Run with `--revoke` it deactivates them, which ends the cost without waiting for a
-key to be used, and leaves every key stored as a digest alone.
+`docker compose --env-file ./backend/.env exec api python -m scripts.revoke_scrypt_api_keys` in the
+container, names the keys still stored that way with the prefix and the name their owners see, so
+the owners can be told to mint new ones. Run with `--revoke` it deactivates them, which ends the
+cost without waiting for a key to be used, and leaves every key stored as a digest alone.
 
 ## `X-API-Key` in the interactive docs
 
