@@ -19,7 +19,8 @@ ENVIRONMENT=development
 
 ```env
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+# Production must set this; left unset, the local stack and the app use postgres
+# POSTGRES_PASSWORD=
 POSTGRES_DB=postgres
 # Use "localhost" without Docker
 POSTGRES_SERVER=postgres
@@ -185,8 +186,9 @@ has them:
 ```env
 TASKIQ_RABBITMQ_HOST=localhost
 TASKIQ_RABBITMQ_PORT=5672
-TASKIQ_RABBITMQ_USER=guest
-TASKIQ_RABBITMQ_PASSWORD=guest
+# Production must set these; left unset, the local stack and the app use guest/guest
+# TASKIQ_RABBITMQ_USER=
+# TASKIQ_RABBITMQ_PASSWORD=
 TASKIQ_RABBITMQ_VHOST=/
 ```
 

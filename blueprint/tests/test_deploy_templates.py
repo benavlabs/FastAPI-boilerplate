@@ -5,6 +5,7 @@ The templates are rendered with the generator context of catalog spec 6.2, under
 """
 
 import ast
+import itertools
 import os
 import re
 import shlex
@@ -531,6 +532,38 @@ def test_a_production_stack_stops_before_it_creates_a_database_or_broker_with_de
     with pytest.raises(_Missing, match=missing):
         _interpolated(rendered, without | {missing: ""})
     assert yaml.safe_load(_interpolated(rendered, ENVIRONMENT_FILE))["services"]["postgres"]
+
+
+ENV_EXAMPLE = REPO_ROOT / "backend" / ".env.example"
+
+
+def _copied_env_example() -> dict[str, str]:
+    """What compose reads from a ``backend/.env`` copied from ``backend/.env.example``: its live lines."""
+    return dict(line.split("=", 1) for line in ENV_EXAMPLE.read_text().splitlines() if re.match(r"^[A-Z][A-Z0-9_]*=", line))
+
+
+def test_a_copied_env_example_starts_the_local_stack_and_stops_the_production_ones():
+    """A database or broker created with a default keeps it, so the example sets none of the credentials the
+    production stacks require: they stop before any volume exists, and the local stack starts on its defaults."""
+    copied = _copied_env_example()
+    services = (*TASKIQ_SERVICES, "rabbitmq")
+
+    assert not set(REQUIRED_IN_PRODUCTION) & set(copied)
+    assert yaml.safe_load(_interpolated(_render("local/docker-compose.yml.j2", services=services), copied))["services"]
+    for mode in PRODUCTION_MODES:
+        with pytest.raises(_Missing, match=rf"({'|'.join(REQUIRED_IN_PRODUCTION)}) is missing"):
+            _interpolated(_render(f"{mode}/docker-compose.yml.j2", services=services), copied)
+
+
+@pytest.mark.parametrize("name", REQUIRED_IN_PRODUCTION)
+def test_the_env_example_shows_each_production_credential_commented_out_under_a_line_that_asks_for_it(name: str):
+    lines = ENV_EXAMPLE.read_text().splitlines()
+    (number,) = [index for index, line in enumerate(lines) if line == f"# {name}="]
+    above = list(itertools.takewhile(lambda line: line.startswith("#"), reversed(lines[:number])))
+
+    default = _core_default(name) if name.startswith("POSTGRES_") else _setting_default(name)
+
+    assert any("production" in line.lower() and "set" in line and default in line for line in above)
 
 
 def test_the_local_stack_starts_on_the_default_credentials():

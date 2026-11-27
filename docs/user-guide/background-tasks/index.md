@@ -106,8 +106,9 @@ TASKIQ_REDIS_SSL=false
 # RabbitMQ broker (when TASKIQ_BROKER_TYPE=rabbitmq)
 TASKIQ_RABBITMQ_HOST=localhost
 TASKIQ_RABBITMQ_PORT=5672
-TASKIQ_RABBITMQ_USER=guest
-TASKIQ_RABBITMQ_PASSWORD=guest
+# Production must set these; left unset, the local stack and the app use guest/guest
+# TASKIQ_RABBITMQ_USER=
+# TASKIQ_RABBITMQ_PASSWORD=
 TASKIQ_RABBITMQ_VHOST=/
 ```
 

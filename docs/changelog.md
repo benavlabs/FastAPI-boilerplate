@@ -26,6 +26,9 @@ ___
   and a missing one stops compose before any volume exists, with a message naming `backend/.env`
   and the command to run. A database or broker created with the default credentials keeps them,
   and running the right command later doesn't change them. The `local` stack keeps its defaults.
+  `.env.example` shows the three commented out, under a line saying production must set them, so
+  a `backend/.env` copied from it starts the local stack on `postgres` and `guest`/`guest` and
+  stops the production ones until they are set.
 
 - **The stack's own Redis is plaintext by design, and the checks and docs say so.** The production
   check asks no TLS of the host `redis`, the compose stacks' service, as it asks none of
