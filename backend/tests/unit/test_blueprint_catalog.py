@@ -3049,11 +3049,11 @@ def test_a_commented_session_tls_line_says_its_fallback_and_shows_what_the_block
         assert shown[1] == str(settings.SESSION_REDIS_SSL).lower(), page
 
 
-def test_the_docker_page_is_right_that_the_check_warns_about_tls_for_the_stack_redis(
+def test_the_docker_page_is_right_that_the_check_leaves_the_stack_redis_to_plaintext(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    """The compose stacks point the app at the host ``redis``, which speaks plaintext on their network, and
-    the production check warns about any Redis off ``localhost`` without TLS, so it warns there too."""
+    """The compose stacks point the app at the host ``redis``, which speaks plaintext on their network by design,
+    so the production check asks no TLS of it, while it still asks a password."""
     validator = importlib.import_module("src.infrastructure.security.production_validator")
     docker_page = (REPO_ROOT / "docs" / "user-guide" / "configuration" / "docker-setup.md").read_text()
     entry = re.search(r"^### `redis`.*?(?=^#)", docker_page, re.M | re.S)
@@ -3063,8 +3063,10 @@ def test_the_docker_page_is_right_that_the_check_warns_about_tls_for_the_stack_r
     warnings = validator.ProductionSecurityValidator(settings)._collect_warnings()
 
     assert entry is not None
-    assert "../production.md#warnings-logged-app-starts" in entry[0] and "host `redis`" in entry[0]
-    assert any("(redis:6379)" in warning and "not using SSL/TLS" in warning for warning in warnings)
+    saying = next(part for part in " ".join(entry[0].split()).split(". ") if "../production.md#warnings" in part)
+    assert "host `redis`" in saying and "TLS" in saying and "password" in saying and "warns" not in saying
+    assert not any("(redis:6379)" in warning and "not using SSL/TLS" in warning for warning in warnings)
+    assert any("(redis:6379" in warning and "no password" in warning for warning in warnings)
 
 
 @pytest.mark.parametrize("service", ["CACHE", "RATE_LIMITER", "TASKIQ"])
@@ -3165,20 +3167,41 @@ def _git_ignores(gitignore: Path, path: str, tmp_path: Path) -> bool:
     return subprocess.run(checking, cwd=repository, check=False).returncode == 0
 
 
+def test_the_production_page_names_every_host_the_check_asks_no_redis_tls_of():
+    validator = importlib.import_module("src.infrastructure.security.production_validator")
+    bullet = next(line for line in PRODUCTION_PAGE.read_text().splitlines() if "without TLS**" in line)
+
+    assert validator.PLAINTEXT_REDIS_HOSTS
+    assert all(f"`{host}`" in bullet.split("without TLS**", 1)[0] for host in validator.PLAINTEXT_REDIS_HOSTS)
+
+
+def test_the_production_page_says_its_tls_redis_lines_are_for_a_redis_elsewhere():
+    """The generated ``prod`` and ``nginx`` stacks run their own Redis in plaintext, so the checklist's
+    ``*_REDIS_SSL=true`` lines say they are for a remote or managed one and what the stacks' own takes."""
+    checklist = PRODUCTION_PAGE.read_text().split("## Production `.env` Checklist\n", 1)[1].split("\n## ", 1)[0]
+    notes = [line for line in checklist.splitlines() if line.startswith("#") and "*_REDIS_SSL=false" in line]
+
+    assert re.search(r"^[A-Z_]+_REDIS_SSL=true$", checklist, re.M)
+    assert len(notes) == 1
+    assert "`prod`" not in notes[0] and all(stack in notes[0] for stack in ("prod", "nginx"))
+    assert "remote" in notes[0] or "managed" in notes[0]
+
+
 def test_the_production_page_runs_the_env_file_its_checklist_writes(tmp_path: Path):
     """Its commands run from the repository root, the build context they give, so the file the
-    checklist has the reader write sits next to ``backend/.env.example`` and every ``docker run``
-    ``--env-file`` names that one path; a compose command's ``--env-file`` names the generated
-    stack's ``backend/.env``. The file holds production secrets, so a generated project's ``.gitignore``
-    and a clone's both ignore it, as the checklist says."""
+    checklist has the reader write sits next to ``backend/.env.example`` and every ``--env-file``,
+    ``docker run``'s and compose's alike, names that one path: the one the generated stacks read.
+    The file holds production secrets, so a generated project's ``.gitignore`` and a clone's both
+    ignore it, as the checklist says."""
     page = PRODUCTION_PAGE.read_text()
     builds = re.findall(r"^docker build .*$", page, re.M)
-    env_files = set(re.findall(r"(?<!docker compose )--env-file[= ](\S+)", page))
+    env_files = {path.removeprefix("./") for path in re.findall(r"--env-file[= ](\S+)", page)}
     checklist = page.split("## Production `.env` Checklist\n", 1)[1].split("\n## ", 1)[0]
 
     assert builds
     assert all(build.endswith(" .") and "-f backend/Dockerfile" in build for build in builds)
     (env_file,) = env_files
+    assert env_file == "backend/.env"
     opening = " ".join(checklist.split("```", 1)[0].split())
     assert (REPO_ROOT / env_file).parent == ENV_EXAMPLE.parent
     assert f"`{env_file}`" in opening

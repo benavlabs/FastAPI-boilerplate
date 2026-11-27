@@ -32,6 +32,8 @@ TASKIQ_SERVICES = ("scheduler", "worker")
 
 MODES = ("local", "prod", "nginx")
 
+PRODUCTION_MODES = ("prod", "nginx")
+
 APP_CONTAINERS = ("api", "worker", "scheduler")
 """The containers that run the project's code, and so connect to what a choice brings."""
 
@@ -198,7 +200,7 @@ def test_the_database_is_handed_its_credentials_and_nothing_else(mode: str):
     handed = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
 
     assert "env_file" not in postgres
-    assert _environment(postgres) == {name: f"${{{name}:-{_core_default(name)}}}" for name in handed}
+    assert _environment(postgres) == {name: _handed_as(mode, name, _core_default(name)) for name in handed}
     assert _read_from_env_file(postgres) == set(handed)
 
 
@@ -397,9 +399,9 @@ def test_the_broker_is_handed_its_credentials_and_nothing_else(mode: str):
     assert "env_file" not in rabbitmq
     assert "entrypoint" not in rabbitmq and "command" not in rabbitmq
     assert _environment(rabbitmq) == {
-        "RABBITMQ_DEFAULT_USER": f"${{TASKIQ_RABBITMQ_USER:-{_setting_default('TASKIQ_RABBITMQ_USER')}}}",
-        "RABBITMQ_DEFAULT_PASS": f"${{TASKIQ_RABBITMQ_PASSWORD:-{_setting_default('TASKIQ_RABBITMQ_PASSWORD')}}}",
-        "RABBITMQ_DEFAULT_VHOST": f"${{TASKIQ_RABBITMQ_VHOST:-{_setting_default('TASKIQ_RABBITMQ_VHOST')}}}",
+        "RABBITMQ_DEFAULT_USER": _handed_as(mode, "TASKIQ_RABBITMQ_USER", _setting_default("TASKIQ_RABBITMQ_USER")),
+        "RABBITMQ_DEFAULT_PASS": _handed_as(mode, "TASKIQ_RABBITMQ_PASSWORD", _setting_default("TASKIQ_RABBITMQ_PASSWORD")),
+        "RABBITMQ_DEFAULT_VHOST": _handed_as(mode, "TASKIQ_RABBITMQ_VHOST", _setting_default("TASKIQ_RABBITMQ_VHOST")),
     }
     assert _read_from_env_file(rabbitmq) == {"TASKIQ_RABBITMQ_USER", "TASKIQ_RABBITMQ_PASSWORD", "TASKIQ_RABBITMQ_VHOST"}
 
@@ -482,6 +484,72 @@ def _core_default(name: str) -> str:
     return default
 
 
+REQUIRED_IN_PRODUCTION = ("POSTGRES_PASSWORD", "TASKIQ_RABBITMQ_USER", "TASKIQ_RABBITMQ_PASSWORD")
+"""What the ``prod`` and ``nginx`` stacks refuse to start without: a database or broker created with the default
+credentials keeps them, and running the right command later doesn't change them."""
+
+ENVIRONMENT_FILE = {"ENVIRONMENT": "production", **dict.fromkeys(REQUIRED_IN_PRODUCTION, "set-in-backend-env")}
+
+
+def _handed_as(mode: str, name: str, default: str) -> str:
+    """How a stack hands ``name``: required in ``prod`` and ``nginx`` where it is a credential, else with its default."""
+    if mode in PRODUCTION_MODES and name in REQUIRED_IN_PRODUCTION:
+        return f"${{{name}:?set {name} in backend/.env and run compose as docker compose {ENV_FILE_FLAG}}}"
+    return f"${{{name}:-{default}}}"
+
+
+class _Missing(Exception):
+    """Compose refusing a file because a required variable has no value."""
+
+
+def _interpolated(rendered: str, environment: dict[str, str]) -> str:
+    """The file as compose interpolates it from ``environment``: ``$$`` is a literal ``$``, ``:-`` and ``-`` fall
+    back when the value is empty or unset, and ``:?`` and ``?`` refuse the whole file."""
+
+    def value(match: re.Match[str]) -> str:
+        name, operator, word = match[1], match[2] or "", match[3] or ""
+        found = environment.get(name)
+        empty = found is None or (found == "" and operator.startswith(":"))
+        if operator.endswith("?") and empty:
+            raise _Missing(f"required variable {name} is missing a value: {word}")
+        if operator.endswith("-") and empty:
+            return word
+        return found or ""
+
+    escaped = rendered.replace("$$", "\0")
+    return re.sub(r"\$\{(\w+)(?:(:?[-?])([^}]*))?\}", value, escaped).replace("\0", "$")
+
+
+@pytest.mark.parametrize("missing", REQUIRED_IN_PRODUCTION)
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_production_stack_stops_before_it_creates_a_database_or_broker_with_default_credentials(mode: str, missing: str):
+    rendered = _render(f"{mode}/docker-compose.yml.j2", services=(*TASKIQ_SERVICES, "rabbitmq"))
+    without = {name: value for name, value in ENVIRONMENT_FILE.items() if name != missing}
+
+    with pytest.raises(_Missing, match=rf"{missing} is missing a value: .*backend/\.env.*docker compose {ENV_FILE_FLAG}"):
+        _interpolated(rendered, without)
+    with pytest.raises(_Missing, match=missing):
+        _interpolated(rendered, without | {missing: ""})
+    assert yaml.safe_load(_interpolated(rendered, ENVIRONMENT_FILE))["services"]["postgres"]
+
+
+def test_the_local_stack_starts_on_the_default_credentials():
+    rendered = _render("local/docker-compose.yml.j2", services=(*TASKIQ_SERVICES, "rabbitmq"))
+
+    services = yaml.safe_load(_interpolated(rendered, {"ENVIRONMENT": "development"}))["services"]
+
+    assert services["postgres"]["environment"]["POSTGRES_PASSWORD"] == _core_default("POSTGRES_PASSWORD")
+    assert services["rabbitmq"]["environment"]["RABBITMQ_DEFAULT_USER"] == _setting_default("TASKIQ_RABBITMQ_USER")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_only_the_credentials_and_the_flag_guard_are_required(mode: str):
+    rendered = _render(f"{mode}/docker-compose.yml.j2", services=(*TASKIQ_SERVICES, "rabbitmq"))
+    required = set(re.findall(r"(?<!\$)\$\{(\w+):\?", rendered))
+
+    assert required == {"ENVIRONMENT", *(REQUIRED_IN_PRODUCTION if mode in PRODUCTION_MODES else ())}
+
+
 def _setting_default(name: str) -> str:
     """The default ``TaskiqSettings`` gives ``name``, which the app logs in with when ``backend/.env`` leaves it out."""
     tree = ast.parse(TASKIQ_SETTINGS.read_text())
@@ -549,8 +617,6 @@ def test_the_docker_page_says_how_to_change_the_broker_user_once_it_exists():
     assert f"`docker compose {ENV_FILE_FLAG} down -v`" in entry[0]
 
 
-PRODUCTION_MODES = ("prod", "nginx")
-
 STRANGE_PASSWORD = "p'w\"q z$x"
 """A password holding a quote of each kind, a space and a dollar sign."""
 
@@ -558,7 +624,11 @@ SESSION_PASSWORD = "SESSION_REDIS_PASSWORD"
 """The one Redis password that may belong to another Redis: ``SESSION_REDIS_URL`` or ``SESSION_REDIS_HOST`` can send
 sessions elsewhere, while the stack pins the cache's, the limiter's and the broker's hosts to ``redis``."""
 
-ELSEWHERE = {"SESSION_REDIS_HOST": "sessions.example.com"}, {"SESSION_REDIS_URL": "rediss://:other@sessions.example.com:6380/0"}
+ELSEWHERE = (
+    {"SESSION_REDIS_HOST": "sessions.example.com"},
+    {"SESSION_REDIS_URL": "rediss://:other@sessions.example.com:6380/0"},
+    {"SESSION_REDIS_URL": "rediss://:other@redis.example.com:6380/0"},
+)
 
 
 def _redis_password_settings() -> list[str]:
@@ -663,7 +733,71 @@ def test_a_production_stack_redis_refuses_to_start_on_two_passwords(mode: str, o
     assert "backend/.env" in started.stderr
 
 
-@pytest.mark.parametrize("elsewhere", ELSEWHERE, ids=lambda setting: next(iter(setting)))
+SESSION_URLS_ON_THE_STACK = [
+    ("redis://:s3cret@redis:6379/2", "s3cret"),
+    ("redis://default:s3cret@redis:6379/2", "s3cret"),
+    ("redis://:s3cret@redis/2", "s3cret"),
+    ("redis://:s3cret@redis?db=2", "s3cret"),
+    ("redis://:s3cret@REDIS:6379/2", "s3cret"),
+    ("redis://:a@b:c@redis:6379/2", "a@b:c"),
+]
+"""Session URLs on the stack's Redis and the password the client reads from each: up to the last ``@`` and past the
+first ``:``, the host matched as the client lowercases it, and a database given as a path or a query."""
+
+
+@pytest.mark.parametrize(("url", "password"), SESSION_URLS_ON_THE_STACK)
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_production_stack_redis_takes_the_password_of_a_session_url_naming_it(
+    mode: str, url: str, password: str, tmp_path: Path
+):
+    """A ``SESSION_REDIS_URL`` on the host ``redis`` is the stack's own Redis, so its password counts like the rest."""
+    alone = _redis_start(mode, tmp_path / "alone", SESSION_REDIS_URL=url)
+    shared = _redis_start(mode, tmp_path / "shared", SESSION_REDIS_URL=url, CACHE_REDIS_PASSWORD=password)
+    other = _redis_start(mode, tmp_path / "other", SESSION_REDIS_URL=url, CACHE_REDIS_PASSWORD="another")
+
+    assert alone.stdout.splitlines()[-2:] == ["--requirepass", password], alone.stderr
+    assert shared.stdout.splitlines()[-2:] == ["--requirepass", password], shared.stderr
+    assert other.returncode != 0 and other.stdout == ""
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_session_url_naming_a_user_and_no_password_gives_none(mode: str, tmp_path: Path):
+    """``user@`` is a username, as the client reads it, not a password."""
+    started = _redis_start(mode, tmp_path, SESSION_REDIS_URL="redis://default@redis:6379/2", SESSION_REDIS_PASSWORD="x")
+
+    assert started.returncode == 0, started.stderr
+    assert started.stdout.splitlines() == ["redis-server", "--appendonly", "yes"]
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_session_url_on_the_stack_without_credentials_gives_no_password(mode: str, tmp_path: Path):
+    """The URL wins over ``SESSION_REDIS_PASSWORD``, so a URL with no credentials leaves sessions without one."""
+    started = _redis_start(mode, tmp_path, SESSION_REDIS_URL="redis://redis:6379/2", SESSION_REDIS_PASSWORD="x")
+
+    assert started.returncode == 0, started.stderr
+    assert started.stdout.splitlines() == ["redis-server", "--appendonly", "yes"]
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_session_host_naming_the_stack_in_capitals_is_the_stack(mode: str, tmp_path: Path):
+    """The client lowercases the host, so ``REDIS`` is the stack's own Redis and the session password counts."""
+    started = _redis_start(mode, tmp_path, SESSION_REDIS_HOST="REDIS", SESSION_REDIS_PASSWORD="x")
+
+    assert started.returncode == 0, started.stderr
+    assert started.stdout.splitlines()[-2:] == ["--requirepass", "x"]
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_percent_encoded_session_url_password_stops_the_stack_redis(mode: str, tmp_path: Path):
+    """The client decodes ``%40`` to ``@`` and the script can't, so it says what to write instead of requiring
+    a password the app never sends."""
+    started = _redis_start(mode, tmp_path, SESSION_REDIS_URL="redis://:a%40b@redis:6379/2")
+
+    assert started.returncode != 0 and started.stdout == ""
+    assert "SESSION_REDIS_HOST=redis" in started.stderr and "SESSION_REDIS_PASSWORD" in started.stderr
+
+
+@pytest.mark.parametrize("elsewhere", ELSEWHERE, ids=lambda setting: next(iter(setting.values())))
 @pytest.mark.parametrize("mode", PRODUCTION_MODES)
 def test_a_production_stack_redis_leaves_alone_the_password_of_sessions_kept_elsewhere(
     mode: str, elsewhere: dict[str, str], tmp_path: Path
@@ -727,6 +861,10 @@ def test_the_docker_page_says_where_the_stack_redis_password_comes_from_and_that
     assert "`backend/.env`" in entry[0]
     assert "`*_REDIS_SSL=false`" in entry[0] and "`*_REDIS_SSL=true`" in entry[0]
     assert "`SESSION_REDIS_URL`" in entry[0] and "`SESSION_REDIS_HOST`" in entry[0]
+    assert any(
+        "`SESSION_REDIS_URL` on the host `redis`" in part and "password" in part and "percent-encoded" in part
+        for part in " ".join(entry[0].split()).split("; ")
+    )
 
 
 def _docker_page_section(heading: str) -> str:
@@ -927,3 +1065,15 @@ def test_the_docker_and_production_pages_warn_that_a_shell_variable_wins_over_th
         "export" in sentence and "shell" in sentence and "`--env-file`" in sentence and "`ENVIRONMENT`" in sentence
         for sentence in sentences
     )
+
+
+@pytest.mark.parametrize(("service", "prefix"), [("postgres", "POSTGRES_"), ("rabbitmq", "TASKIQ_RABBITMQ_")])
+def test_the_docker_page_says_which_credentials_the_production_stacks_require(service: str, prefix: str):
+    entry = re.search(rf"^### `{service}`.*?(?=^#)", DOCKER_PAGE.read_text(), re.M | re.S)
+    assert entry is not None
+    sentence = next(part for part in " ".join(entry[0].split()).split(". ") if "refuse" in part)
+    required = [name for name in REQUIRED_IN_PRODUCTION if name.startswith(prefix)]
+
+    assert required
+    assert all(f"`{name}`" in sentence for name in required)
+    assert all(f"`{mode}`" in sentence for mode in PRODUCTION_MODES) and "`local`" not in sentence

@@ -124,7 +124,9 @@ scheduler fires every schedule it finds, so scale the worker instead (see
 ### `postgres`: PostgreSQL 16
 
 `postgres:16-alpine`. Reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` from
-`backend/.env`, and persists data in the named volume `postgres-data`.
+`backend/.env`, and persists data in the named volume `postgres-data`. The `prod` and `nginx`
+stacks refuse to start without `POSTGRES_PASSWORD`: the image creates the database with the
+password it is first handed, and running the right command later doesn't change it.
 
 ### `redis`: Redis 7
 
@@ -134,14 +136,15 @@ In the `prod` and `nginx` stacks it requires the password the app connects with,
 `CACHE_REDIS_PASSWORD`, `RATE_LIMITER_REDIS_PASSWORD`, `TASKIQ_REDIS_PASSWORD` or
 `SESSION_REDIS_PASSWORD` sets in `backend/.env`. The cache, the rate limiter and the broker always
 connect to this one Redis, so give them one value: it refuses to start when two differ, and runs
-without a password when none is set. Sessions connect to it too unless `SESSION_REDIS_URL` is set
-or `SESSION_REDIS_HOST` names another host, and only then is their password left out. The `local`
-stack runs it without one.
+without a password when none is set. Sessions connect to it too unless `SESSION_REDIS_URL` or
+`SESSION_REDIS_HOST` names another host, and only then is their password left out; a
+`SESSION_REDIS_URL` on the host `redis` gives its own password, written unencoded, and the stack
+refuses a percent-encoded one. The `local` stack runs it without one.
 
 It speaks plaintext, which is by design: its traffic stays on the compose network. Leave
 `*_REDIS_SSL=false` for it, even where the production examples set them to true, since those run
-on a Redis elsewhere. The [production check](../production.md#warnings-logged-app-starts) still
-warns that it doesn't use TLS, since its host `redis` is neither `localhost` nor `127.0.0.1`. A
+on a Redis elsewhere. The [production check](../production.md#warnings-logged-app-starts) asks
+no TLS of the host `redis`, as it asks none of `localhost`, while it still asks a password. A
 Redis on another host, or a managed one, is one to reach over TLS, with `*_REDIS_SSL=true`.
 
 ### `memcached`: Memcached 1.6
@@ -156,6 +159,8 @@ them. It holds the cache alone: the rate limiter's Memcached backend was removed
 Only in a project generated with `taskiq.broker=rabbitmq`. `rabbitmq:4-alpine`, started with the
 user, password and vhost that `TASKIQ_RABBITMQ_USER`, `TASKIQ_RABBITMQ_PASSWORD` and
 `TASKIQ_RABBITMQ_VHOST` set in `backend/.env`, so the app logs in as the user the broker creates.
+The `prod` and `nginx` stacks refuse to start without `TASKIQ_RABBITMQ_USER` and
+`TASKIQ_RABBITMQ_PASSWORD`, rather than create `guest`.
 The file sets `TASKIQ_RABBITMQ_HOST=rabbitmq` on the app containers, which wait on its healthcheck,
 and keeps the queues in the named volume `rabbitmq-data`. The image creates that user only when
 `rabbitmq-data` is empty: after changing them in `backend/.env`, change the user with `rabbitmqctl`

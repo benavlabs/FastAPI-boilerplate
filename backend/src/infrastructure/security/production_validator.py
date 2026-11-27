@@ -16,6 +16,10 @@ logger = get_logger()
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 
+PLAINTEXT_REDIS_HOSTS = frozenset({"localhost", "127.0.0.1", "redis"})
+"""Hosts a Redis may answer on without TLS: this machine, and ``redis``, the service the generated compose
+stacks run on their own network."""
+
 ACCOUNTS_SETTING = "SESSION_TIMEOUT_MINUTES"
 """A setting only the accounts feature brings, which is how its presence is read."""
 
@@ -596,7 +600,7 @@ class ProductionSecurityValidator:
                     f"to prevent unauthorized access."
                 )
 
-            if not config["ssl"] and config["host"] not in ["localhost", "127.0.0.1"]:
+            if not config["ssl"] and str(config["host"]).lower() not in PLAINTEXT_REDIS_HOSTS:
                 warnings.append(
                     f"Redis instance for {config['service']} ({config['host']}:{config['port']}) "
                     f"is not using SSL/TLS encryption. Consider enabling SSL for production."

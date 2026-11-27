@@ -158,8 +158,8 @@ services:
     image: rabbitmq:4-alpine
     hostname: rabbitmq
     environment:
-      RABBITMQ_DEFAULT_USER: ${TASKIQ_RABBITMQ_USER:-guest}
-      RABBITMQ_DEFAULT_PASS: ${TASKIQ_RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_DEFAULT_USER: "${TASKIQ_RABBITMQ_USER:?set TASKIQ_RABBITMQ_USER in backend/.env and run compose as docker compose --env-file ./backend/.env}"
+      RABBITMQ_DEFAULT_PASS: "${TASKIQ_RABBITMQ_PASSWORD:?set TASKIQ_RABBITMQ_PASSWORD in backend/.env and run compose as docker compose --env-file ./backend/.env}"
       RABBITMQ_DEFAULT_VHOST: ${TASKIQ_RABBITMQ_VHOST:-/}
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
@@ -185,7 +185,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in backend/.env and run compose as docker compose --env-file ./backend/.env}"
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -210,10 +210,35 @@ services:
       - -c
       - |
         session="$${SESSION_REDIS_PASSWORD:-}"
-        case "$${SESSION_REDIS_URL:-}|$${SESSION_REDIS_HOST:-redis}" in
-          "|redis") ;;
-          *) session="" ;;
-        esac
+        url="$${SESSION_REDIS_URL:-}"
+        if [ -n "$$url" ]; then
+          authority="$${url#*://}"
+          authority="$${authority%%/*}"
+          authority="$${authority%%\?*}"
+          case "$$authority" in
+            *@*) userinfo="$${authority%@*}" ;;
+            *) userinfo="" ;;
+          esac
+          hostport="$${authority##*@}"
+          case "$${hostport%%:*}" in
+            [Rr][Ee][Dd][Ii][Ss])
+              case "$$userinfo" in
+                *%*)
+                  echo "SESSION_REDIS_URL gives this stack's Redis a percent-encoded password: write it unencoded, or set SESSION_REDIS_HOST=redis and SESSION_REDIS_PASSWORD instead." >&2
+                  exit 1
+                  ;;
+                *:*) session="$${userinfo#*:}" ;;
+                *) session="" ;;
+              esac
+              ;;
+            *) session="" ;;
+          esac
+        else
+          case "$${SESSION_REDIS_HOST:-redis}" in
+            [Rr][Ee][Dd][Ii][Ss]) ;;
+            *) session="" ;;
+          esac
+        fi
         password="$${CACHE_REDIS_PASSWORD:-$${RATE_LIMITER_REDIS_PASSWORD:-$${TASKIQ_REDIS_PASSWORD:-$$session}}}"
         for value in "$${CACHE_REDIS_PASSWORD:-}" "$${RATE_LIMITER_REDIS_PASSWORD:-}" "$${TASKIQ_REDIS_PASSWORD:-}" "$$session"; do
           if [ -n "$$value" ] && [ "$$value" != "$$password" ]; then

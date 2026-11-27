@@ -185,11 +185,8 @@ LEGACY_MIGRATE_COMMAND = "docker compose --profile migrate run --rm migrate"
 
 ENV_FILE_GUARD = re.compile(r"^x-env-file: .*\n", re.M)
 
-POSTGRES_HANDED = (
-    "    environment:\n"
-    "      POSTGRES_USER: ${POSTGRES_USER:-postgres}\n"
-    "      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}\n"
-    "      POSTGRES_DB: ${POSTGRES_DB:-postgres}\n"
+POSTGRES_HANDED = re.compile(
+    r"^    environment:\n      POSTGRES_USER: .*\n      POSTGRES_PASSWORD: .*\n      POSTGRES_DB: .*\n", re.M
 )
 
 LEGACY_POSTGRES_HANDED = "    env_file:\n      - ./backend/.env\n"
@@ -201,8 +198,8 @@ def _past_the_header_and_name(mode: str, path: str, text: str) -> str:
     if path.endswith("docker-compose.yml"):
         body, guarded = ENV_FILE_GUARD.subn("", body)
         assert guarded == 1
-        assert body.count(POSTGRES_HANDED) == 1
-        body = body.replace(POSTGRES_HANDED, LEGACY_POSTGRES_HANDED)
+        body, handed = POSTGRES_HANDED.subn(LEGACY_POSTGRES_HANDED, body)
+        assert handed == 1
     if mode in REQUIRES_A_REDIS_PASSWORD and path.endswith("docker-compose.yml"):
         body, started = REDIS_START.subn(LEGACY_REDIS_START, body)
         assert started == 1

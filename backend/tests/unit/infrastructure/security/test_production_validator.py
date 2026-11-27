@@ -477,6 +477,29 @@ class TestProductionSecurityValidator:
         assert len(ssl_warnings) > 0
 
     @pytest.mark.parametrize("service", ["CACHE", "RATE_LIMITER", "TASKIQ"])
+    def test_the_compose_stack_s_own_redis_draws_no_tls_warning(self, service: str):
+        """The generated stacks run Redis as the service ``redis``, plaintext on their own network by design."""
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis",
+            RATE_LIMITER_ENABLED=True,
+            TASKIQ_BROKER_TYPE="redis",
+            SESSION_REDIS_URL="redis://:secure_redis_password@redis:6379/2",
+            **{f"{service}_REDIS_HOST": "redis", f"{service}_REDIS_PASSWORD": "secure_redis_password"},
+        )
+
+        assert not [w for w in ProductionSecurityValidator(settings)._collect_warnings() if "not using SSL/TLS" in w]
+
+    def test_the_stack_s_redis_named_in_capitals_draws_no_tls_warning_either(self):
+        settings = self.create_mock_settings(CACHE_BACKEND="redis", CACHE_REDIS_HOST="REDIS")
+
+        assert not [w for w in ProductionSecurityValidator(settings)._collect_warnings() if "not using SSL/TLS" in w]
+
+    def test_a_redis_on_a_host_that_only_starts_with_the_stack_s_name_still_draws_one(self):
+        settings = self.create_mock_settings(CACHE_BACKEND="redis", CACHE_REDIS_HOST="redis.example.com")
+
+        assert any("not using SSL/TLS" in w for w in ProductionSecurityValidator(settings)._collect_warnings())
+
+    @pytest.mark.parametrize("service", ["CACHE", "RATE_LIMITER", "TASKIQ"])
     def test_an_external_redis_over_tls_draws_no_ssl_warning(self, service: str, caplog):
         """The setting each client connects with is the one the check reads."""
         settings = self.create_mock_settings(

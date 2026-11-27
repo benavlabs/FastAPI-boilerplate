@@ -21,6 +21,19 @@ ___
 
 #### Changed
 
+- **The `prod` and `nginx` stacks refuse to start without the database and broker credentials.**
+  `POSTGRES_PASSWORD`, `TASKIQ_RABBITMQ_USER` and `TASKIQ_RABBITMQ_PASSWORD` are required there,
+  and a missing one stops compose before any volume exists, with a message naming `backend/.env`
+  and the command to run. A database or broker created with the default credentials keeps them,
+  and running the right command later doesn't change them. The `local` stack keeps its defaults.
+
+- **The stack's own Redis is plaintext by design, and the checks and docs say so.** The production
+  check asks no TLS of the host `redis`, the compose stacks' service, as it asks none of
+  `localhost`. The stack's Redis takes the password of a `SESSION_REDIS_URL` on that host, as it
+  takes `SESSION_REDIS_PASSWORD`. The Production page's checklist says its `*_REDIS_SSL=true` lines
+  are for a remote or managed Redis, and names `backend/.env`, the file the generated stacks read,
+  as the one to write; its `docker run` examples read that file too.
+
 - **The `postgres`, `redis` and `rabbitmq` containers get only their own keys, and every compose
   command passes `--env-file ./backend/.env`.** Each read the whole `backend/.env` through
   `env_file`, so each held every secret the app has. Each now takes only what it uses through its
@@ -37,18 +50,19 @@ ___
   `backend/.env` that set the passwords the production check asks for left every connection
   refused, since a Redis with no password turns an `AUTH` away. It now requires the one
   `CACHE_REDIS_PASSWORD`, `RATE_LIMITER_REDIS_PASSWORD`, `TASKIQ_REDIS_PASSWORD` or
-  `SESSION_REDIS_PASSWORD` sets, the last only while sessions connect to it rather than to the
-  Redis `SESSION_REDIS_URL` or `SESSION_REDIS_HOST` names. It refuses to start when two of them
+  `SESSION_REDIS_PASSWORD` sets, the last only while sessions connect to it rather than to
+  another Redis `SESSION_REDIS_URL` or `SESSION_REDIS_HOST` names; a `SESSION_REDIS_URL` on the
+  host `redis` gives its own password. It refuses to start when two of them
   differ, runs without a password when none is set, and counts as healthy once it answers, asking
   for the password or not. The Docker page says so, and that this Redis speaks plaintext on the
   compose network by design, with `*_REDIS_SSL` left false, while one elsewhere is reached over TLS.
 
-- **The production check reads the broker's Redis too.** On `TASKIQ_BROKER_TYPE=redis` it warns
-  when `TASKIQ_REDIS_PASSWORD` is unset, when `TASKIQ_REDIS_SSL` is false on a host other than
-  `localhost` or `127.0.0.1`, and when the broker shares a Redis database with the cache, the rate
-  limiter or the sessions, as it already did for those three. Anybody who reaches the broker can
-  enqueue a task the worker runs. `.env.example`'s note before production asks for the password,
-  and the Production page lists both settings.
+- **The production check reads the broker's Redis too.** On `TASKIQ_BROKER_TYPE=redis` it warns when
+  `TASKIQ_REDIS_PASSWORD` is unset, when `TASKIQ_REDIS_SSL` is false on a host other than
+  `localhost`, `127.0.0.1` or the compose stacks' own `redis`, and when the broker shares a Redis
+  database with the cache, the rate limiter or the sessions, as it already did for those three.
+  Anybody who reaches the broker can enqueue a task the worker runs. `.env.example`'s note before
+  production asks for the password, and the Production page lists both settings.
 
 - **Staging warns on a `FRONTEND_URL` over plain `http`.** It used to say nothing; production
   refuses one. Staging logs a warning and starts, since plenty of staging deployments answer on an
@@ -204,15 +218,15 @@ ___
   sends, where `backend/.env.production` and its kind went with every build.
 - **Every production example in the docs starts.** The Production, Configuration and
   Environment-Specific pages' production `.env` examples, laid over `.env.example`, were each
-  refused by the production check: none set `EMAIL_BACKEND=smtp` or an HTTPS `FRONTEND_URL`, and
-  the Configuration page's kept the default `SECRET_KEY` and database password. They set them now,
-  and the Production page's commands all read `backend/.env.production`, the file its checklist
-  has the reader write, where three of them read `.env.production`. The file is read literally, by
-  the app and by `docker run --env-file`, so the checklist's comments sit on their own lines (a
-  comment after a value was part of it, and `ADMIN_ENABLED`, `SESSION_SECURE_COOKIES` and
+  refused by the production check: none set `EMAIL_BACKEND=smtp` or an HTTPS `FRONTEND_URL`, and the
+  Configuration page's kept the default `SECRET_KEY` and database password. They set them now, and
+  the Production page's commands all read `backend/.env`, the file its checklist has the reader
+  write and the generated stacks read, where three of them read `.env.production`. The file is read
+  literally, by the app and by `docker run --env-file`, so the checklist's comments sit on their own
+  lines (a comment after a value was part of it, and `ADMIN_ENABLED`, `SESSION_SECURE_COOKIES` and
   `TRUSTED_PROXY_HOPS` failed to parse), `APP_NAME` takes no quotes, and `CORS_ORIGINS` is the
-  comma-separated list the app splits, where a JSON list gave it two origins that match nothing.
-  The Configuration page's example sets its own HTTPS origin instead of keeping `.env.example`'s
+  comma-separated list the app splits, where a JSON list gave it two origins that match nothing. The
+  Configuration page's example sets its own HTTPS origin instead of keeping `.env.example`'s
   localhost ones. The checklist no longer puts `CONFIRM_PRODUCTION_MIGRATION=yes` in that long-lived
   file, and says git keeps the file out.
 - **The generated compose files say what they run.** The opening comment of the local, prod and

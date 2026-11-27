@@ -36,7 +36,7 @@ The password checked is the one actually used to connect: when `DATABASE_URL` is
 These don't block startup but you should fix them before the app sees real traffic:
 
 - **Redis without a password** (`CACHE_REDIS_PASSWORD`, `RATE_LIMITER_REDIS_PASSWORD` or, on the Redis broker, `TASKIQ_REDIS_PASSWORD` unset, or a `SESSION_REDIS_URL` without one)
-- **Redis on a host other than `localhost` or `127.0.0.1` without TLS** (`CACHE_REDIS_SSL`, `RATE_LIMITER_REDIS_SSL` or, on the Redis broker, `TASKIQ_REDIS_SSL` false, `SESSION_REDIS_SSL` false or a `SESSION_REDIS_URL` on `redis://`): set them where the Redis speaks TLS, as a managed one usually does
+- **Redis on a host other than `localhost`, `127.0.0.1` or the compose stacks' own `redis` without TLS** (`CACHE_REDIS_SSL`, `RATE_LIMITER_REDIS_SSL` or, on the Redis broker, `TASKIQ_REDIS_SSL` false, `SESSION_REDIS_SSL` false or a `SESSION_REDIS_URL` on `redis://`): set them where the Redis speaks TLS, as a managed one usually does
 - **`DEBUG=true`** — exposes stack traces in error responses
 - **API docs (`/docs`, `/redoc`) reachable** — see "Documentation" below
 - **Session config too loose** (cookies not marked `Secure`, very long max-age, etc.)
@@ -46,11 +46,12 @@ The validator is **not** a substitute for a thorough threat model — it catches
 
 ## Production `.env` Checklist
 
-Generate `backend/.env.production` from `backend/.env.example`. It stays out of git and out of the
-image's build context: the `.gitignore` of a project fastro creates and this repository's own both
-ignore `.env.*` other than `.env.example`, and so does `.dockerignore`. The file is read
-literally, by the app and by `docker run --env-file`, so a comment goes on its own line and a value
-takes no quotes. The bare-minimum changes:
+Generate `backend/.env` on the server from `backend/.env.example`, the file the generated stacks
+read. It stays out of git and out of the image's build context: the `.gitignore` of a project
+fastro creates and this repository's own both ignore `.env` and every `.env.*` other than
+`.env.example`, and so does `.dockerignore`. The file is read literally, by the app and by
+`docker run --env-file`, so a comment goes on its own line and a value takes no quotes. The
+bare-minimum changes:
 
 ```env
 # Environment
@@ -85,6 +86,7 @@ EMAIL_SMTP_PASSWORD=<smtp-password>
 FRONTEND_URL=https://app.example.com
 
 # Cache (Redis or Memcached)
+# The *_REDIS_SSL=true lines are for a remote or managed Redis; the prod and nginx stacks' own takes *_REDIS_SSL=false
 CACHE_ENABLED=true
 CACHE_BACKEND=redis
 CACHE_REDIS_HOST=<redis-host>
@@ -183,7 +185,7 @@ To run a one-off migration, build the `migrate` image and run it:
 docker build --target migrate -t myapp-migrate:1.0.0 -f backend/Dockerfile .
 
 docker run --rm \
-    --env-file backend/.env.production \
+    --env-file backend/.env \
     -e CONFIRM_PRODUCTION_MIGRATION=yes \
     myapp-migrate:1.0.0
 ```
@@ -198,7 +200,7 @@ CMD ["sh", "-c", "fastapi run interfaces/main.py --host 0.0.0.0 --port 8000 --wo
 
 ```bash
 docker run -d \
-    --env-file backend/.env.production \
+    --env-file backend/.env \
     -e WORKERS=4 \
     -p 8000:8000 \
     myapp-api:1.0.0
@@ -225,7 +227,7 @@ in place of the API's:
 
 ```bash
 docker run -d \
-    --env-file backend/.env.production \
+    --env-file backend/.env \
     myapp-api:1.0.0 \
     taskiq worker src.infrastructure.taskiq.worker:default_broker --workers 4
 ```
@@ -240,7 +242,7 @@ delayed retry never runs:
 
 ```bash
 docker run -d \
-    --env-file backend/.env.production \
+    --env-file backend/.env \
     myapp-api:1.0.0 \
     taskiq scheduler src.infrastructure.taskiq.scheduler:scheduler
 ```
