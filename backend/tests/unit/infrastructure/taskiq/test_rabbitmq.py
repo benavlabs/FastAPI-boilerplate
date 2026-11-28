@@ -35,11 +35,10 @@ ATTEMPTS_WITHIN_SECONDS = 5
 STARTS_WITHIN_SECONDS = 10
 
 
-def _ready_container(port: int | None = None) -> DockerContainer:
+def _ready_container() -> DockerContainer:
     ready = LogMessageWaitStrategy("Server startup complete").with_startup_timeout(180)
-    container = DockerContainer(RABBITMQ_IMAGE).waiting_for(ready)
 
-    return container.with_exposed_ports(5672) if port is None else container.with_bind_ports(5672, port)
+    return DockerContainer(RABBITMQ_IMAGE).waiting_for(ready).with_exposed_ports(5672)
 
 
 def _closed_port() -> int:
@@ -71,6 +70,58 @@ async def _silent_port():
 
         server.close()
         await server.wait_closed()
+
+
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        with suppress(Exception):
+            while data := await reader.read(65536):
+                writer.write(data)
+                await writer.drain()
+    finally:
+        writer.close()
+
+
+@asynccontextmanager
+async def _held_port():
+    """A port this test listens on from start to finish, so no other process can take it.
+
+    It closes every connection it accepts until the ``forward_to`` it yields names where the broker came up, and
+    from then on carries each connection there: the app keeps the one address it was given, and the broker's own
+    port is whatever Docker maps.
+    """
+    broker: dict[str, tuple[str, int]] = {}
+    pipes: set[asyncio.Task[None]] = set()
+
+    def forward_to(host: str, port: int) -> None:
+        broker["at"] = (host, port)
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if "at" not in broker:
+            writer.close()
+            return
+        try:
+            upstream_reader, upstream_writer = await asyncio.open_connection(*broker["at"])
+        except OSError:
+            writer.close()
+            return
+        for task in (
+            asyncio.create_task(_pipe(reader, upstream_writer)),
+            asyncio.create_task(_pipe(upstream_reader, writer)),
+        ):
+            pipes.add(task)
+            task.add_done_callback(pipes.discard)
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    try:
+        yield int(server.sockets[0].getsockname()[1]), forward_to
+    finally:
+        server.close()
+        running = list(pipes)
+        for task in running:
+            task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
+        await asyncio.wait_for(server.wait_closed(), 5)
 
 
 def _broker_pointed_at(monkeypatch, host: str, port: int) -> AsyncBroker:
@@ -313,14 +364,15 @@ class TestABrokerThatIsDownAtStartup:
                 await task.kiq()
 
     async def test_the_retry_connects_once_the_broker_comes_up(self, monkeypatch):
-        port = _closed_port()
-        broker = _broker_pointed_at(monkeypatch, "127.0.0.1", port)
-        task = _task(broker, "tests.enqueued_after_a_retry")
-        lifespan = _app_lifespan()
+        async with _held_port() as (port, forward_to):
+            broker = _broker_pointed_at(monkeypatch, "127.0.0.1", port)
+            task = _task(broker, "tests.enqueued_after_a_retry")
+            lifespan = _app_lifespan()
 
-        async with lifespan(FastAPI()):
-            with _ready_container(port):
-                kicked = await _kiq_once_connected(task)
+            async with lifespan(FastAPI()):
+                with _ready_container() as rabbitmq:
+                    forward_to(rabbitmq.get_container_host_ip(), int(rabbitmq.get_exposed_port(5672)))
+                    kicked = await _kiq_once_connected(task)
 
         assert kicked.task_id
 
