@@ -205,6 +205,13 @@ ___
 
 #### Fixed
 
+- **A session URL's database and `::1` read as the client reads them.** The production check took a
+  `SESSION_REDIS_URL`'s database from its path alone, so `redis://...@host?db=2` counted as database 0
+  and could be reported as sharing the cache's; it now takes `?db=` over the path, as the client does.
+  It asks no TLS of a Redis on `::1`, as it asks none of `127.0.0.1`. The stacks' Redis drops a
+  `#fragment` from a session URL before reading its host, so the password of
+  `redis://:pw@redis#fragment` counts as the client's does.
+
 - **The docs show the credentials and the broker settings as `.env.example` does.** The development
   and reference blocks on the Installation, Database and Environment-Specific pages showed
   `POSTGRES_PASSWORD=postgres` live, where the example leaves it unset under a line saying

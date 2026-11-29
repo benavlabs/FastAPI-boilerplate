@@ -306,6 +306,34 @@ class TestProductionSecurityValidator:
         shared_warnings = [record for record in caplog.records if "sharing the same Redis instance" in record.message]
         assert shared_warnings == []
 
+    @pytest.mark.parametrize(
+        ("url", "db"),
+        [
+            ("redis://:pw@redis:6379/2", 2),
+            ("redis://:pw@redis?db=3", 3),
+            ("redis://:pw@redis:6379/2?db=3", 3),
+            ("redis://:pw@redis/2?db=3&db=4", 3),
+            ("redis://:pw@redis/2#fragment", 2),
+            ("redis://:pw@redis", 0),
+        ],
+    )
+    def test_a_session_url_s_database_is_the_one_the_client_connects_to(self, url: str, db: int):
+        """The client takes ``?db=`` over the path and ignores a fragment, so the sharing check does too."""
+        settings = self.create_mock_settings(SESSION_REDIS_URL=url)
+
+        (sessions,) = [
+            c for c in ProductionSecurityValidator(settings)._get_redis_configurations() if c["service"] == "sessions"
+        ]
+
+        assert sessions["db"] == db
+
+    def test_sessions_on_the_cache_s_database_by_query_share_it(self):
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis", CACHE_REDIS_DB=3, SESSION_REDIS_URL="redis://:pw@localhost?db=3"
+        )
+
+        assert any("sharing the same Redis instance" in w for w in ProductionSecurityValidator(settings)._collect_warnings())
+
     def test_sessions_sharing_cache_redis_db_logs_warning(self, caplog):
         """A session URL pointing at the cache database is reported as sharing."""
         settings = self.create_mock_settings(
@@ -475,6 +503,14 @@ class TestProductionSecurityValidator:
         warning_logs = [record for record in caplog.records if record.levelname == "WARNING"]
         ssl_warnings = [log for log in warning_logs if "not using SSL/TLS" in log.message]
         assert len(ssl_warnings) > 0
+
+    def test_a_redis_on_the_ipv6_loopback_draws_no_tls_warning(self):
+        """``::1`` is this machine, as ``127.0.0.1`` is, by host setting or by URL."""
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis", CACHE_REDIS_HOST="::1", SESSION_REDIS_URL="redis://:secure_redis_password@[::1]:6379/2"
+        )
+
+        assert not [w for w in ProductionSecurityValidator(settings)._collect_warnings() if "not using SSL/TLS" in w]
 
     @pytest.mark.parametrize("service", ["CACHE", "RATE_LIMITER", "TASKIQ"])
     def test_the_compose_stack_s_own_redis_draws_no_tls_warning(self, service: str):

@@ -5,7 +5,7 @@ checking for common misconfigurations that could lead to security vulnerabilitie
 """
 
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from ..config.enums import EmailBackend, RateLimiterBackend, SessionBackend, TaskiqBrokerType
 from ..config.settings import EnvironmentOption, Settings
@@ -16,7 +16,7 @@ logger = get_logger()
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 
-PLAINTEXT_REDIS_HOSTS = frozenset({"localhost", "127.0.0.1", "redis"})
+PLAINTEXT_REDIS_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "redis"})
 """Hosts a Redis may answer on without TLS: this machine, and ``redis``, the service the generated compose
 stacks run on their own network."""
 
@@ -668,9 +668,10 @@ class ProductionSecurityValidator:
         return configs
 
     def _redis_configuration_from_url(self, service: str, url: str) -> dict:
-        """Describe the Redis connection a service will open from its URL."""
+        """Describe the Redis connection a service will open from its URL, its database read as the client reads it:
+        ``?db=`` over the path."""
         parts = urlsplit(url)
-        db = parts.path.lstrip("/")
+        db = parse_qs(parts.query).get("db", [parts.path.lstrip("/")])[0]
         return {
             "service": service,
             "host": parts.hostname,

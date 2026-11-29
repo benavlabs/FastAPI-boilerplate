@@ -822,9 +822,12 @@ SESSION_URLS_ON_THE_STACK = [
     ("redis://:s3cret@redis?db=2", "s3cret"),
     ("redis://:s3cret@REDIS:6379/2", "s3cret"),
     ("redis://:a@b:c@redis:6379/2", "a@b:c"),
+    ("redis://:s3cret@redis#fragment", "s3cret"),
+    ("redis://:s3cret@redis:6379/2#fragment", "s3cret"),
 ]
 """Session URLs on the stack's Redis and the password the client reads from each: up to the last ``@`` and past the
-first ``:``, the host matched as the client lowercases it, and a database given as a path or a query."""
+first ``:``, the host matched as the client lowercases it, a database given as a path or a query, and a fragment
+the client ignores."""
 
 
 @pytest.mark.parametrize(("url", "password"), SESSION_URLS_ON_THE_STACK)

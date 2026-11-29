@@ -232,6 +232,7 @@ services:
             authority="$${url#*://}"
             authority="$${authority%%/*}"
             authority="$${authority%%\?*}"
+            authority="$${authority%%#*}"
             case "$$authority" in
               *@*) userinfo="$${authority%@*}" ;;
               *) userinfo="" ;;
