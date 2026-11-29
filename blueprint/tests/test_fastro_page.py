@@ -142,6 +142,7 @@ def _rendered_directly(mode: str, services: list[str]) -> dict[str, Any]:
     )
     context = {
         "project": {"name": "My App", "slug": "my-app"},
+        "features": [],
         "services": services,
         "params": {name: param["default"] for name, param in GENERATOR["params"].items()},
     }

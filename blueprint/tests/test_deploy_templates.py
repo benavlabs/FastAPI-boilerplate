@@ -686,8 +686,13 @@ def _stand_ins(tmp_path: Path, reply: str = "PONG") -> dict[str, str]:
     return {"PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"}
 
 
-def _redis(mode: str) -> dict:
-    return _compose(mode)["services"]["redis"]
+REDIS_FEATURES = ("accounts", "cache", "taskiq")
+"""Every feature with a connection to the stack's Redis: sessions and the limiter, the cache, the broker."""
+
+
+def _redis(mode: str, **overrides: Any) -> dict:
+    """The stack's Redis service, for a project with every feature that connects to it unless ``overrides`` say."""
+    return _compose(mode, **({"features": REDIS_FEATURES} | overrides))["services"]["redis"]
 
 
 def _as_compose_hands_it(text: str) -> str:
@@ -697,7 +702,14 @@ def _as_compose_hands_it(text: str) -> str:
 
 def _redis_start(mode: str, tmp_path: Path, **environment: str) -> subprocess.CompletedProcess[str]:
     """Run the stack's Redis entrypoint as the container would, with ``environment`` read from ``backend/.env``."""
-    shell, flag, script = _redis(mode)["entrypoint"]
+    return _redis_start_for(list(REDIS_FEATURES), mode, tmp_path, environment)
+
+
+def _redis_start_for(
+    features: list[str], mode: str, tmp_path: Path, environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """The same, for a project that selected ``features``."""
+    shell, flag, script = _redis(mode, features=tuple(features))["entrypoint"]
 
     return subprocess.run(
         [shell, flag, _as_compose_hands_it(script)],
@@ -708,13 +720,48 @@ def _redis_start(mode: str, tmp_path: Path, **environment: str) -> subprocess.Co
     )
 
 
+BACKENDS = {
+    "CACHE_REDIS_PASSWORD": ("cache", "CACHE_BACKEND", "CacheBackend"),
+    "RATE_LIMITER_REDIS_PASSWORD": ("auth", "RATE_LIMITER_BACKEND", "RateLimiterBackend"),
+    "TASKIQ_REDIS_PASSWORD": ("taskiq", "TASKIQ_BROKER_TYPE", "TaskiqBrokerType"),
+    "SESSION_REDIS_PASSWORD": ("auth", "SESSION_BACKEND", "SessionBackend"),
+}
+"""Each Redis password, with the feature whose settings choose where it connects: the setting and its enum."""
+
+ENUMS = REPO_ROOT / "backend" / "src" / "infrastructure" / "config" / "enums.py"
+
+
+def _enum_values(enum: str) -> dict[str, str]:
+    """Each member of ``enum`` in ``config/enums.py`` with its value."""
+    return {
+        item.targets[0].id: item.value.value
+        for node in ast.walk(ast.parse(ENUMS.read_text()))
+        if isinstance(node, ast.ClassDef) and node.name == enum
+        for item in node.body
+        if isinstance(item, ast.Assign)
+        and isinstance(item.targets[0], ast.Name)
+        and isinstance(item.value, ast.Constant)
+        and isinstance(item.value.value, str)
+    }
+
+
+BACKENDS_ELSEWHERE = [
+    (password, setting, value)
+    for password, (_, setting, enum) in BACKENDS.items()
+    if setting != "SESSION_BACKEND"
+    for member, value in _enum_values(enum).items()
+    if member != "REDIS"
+]
+"""Every backend other than Redis each of the cache, the limiter and the broker can choose, with its password."""
+
 REDIS_HANDED = {
-    *(f"{service}_REDIS_PASSWORD" for service in ("CACHE", "RATE_LIMITER", "TASKIQ", "SESSION")),
-    "SESSION_BACKEND",
+    *BACKENDS,
+    *(setting for _, setting, _ in BACKENDS.values()),
     "SESSION_REDIS_URL",
     "SESSION_REDIS_HOST",
 }
-"""What the stack's Redis reads from ``backend/.env``: the passwords, and whether and where sessions connect."""
+"""What the stack's Redis reads from ``backend/.env``: the passwords, whether each one's feature is on Redis, and
+where sessions connect."""
 
 
 @pytest.mark.parametrize("mode", PRODUCTION_MODES)
@@ -726,6 +773,7 @@ def test_a_production_stack_redis_is_handed_its_passwords_and_nothing_else(mode:
     assert "env_file" not in redis and "command" not in redis
     assert _environment(redis) == {name: f"${{{name}:-}}" for name in REDIS_HANDED}
     assert _read_from_env_file(redis) == REDIS_HANDED
+    assert _handed_for(REDIS_FEATURES) == REDIS_HANDED
     assert set(_redis_password_settings()) <= REDIS_HANDED
     assert redis["entrypoint"][:2] == ["sh", "-c"]
 
@@ -813,41 +861,140 @@ def test_a_session_password_left_over_from_redis_sessions_counts_for_nothing(mod
     assert url.stdout.splitlines() == ["redis-server", "--appendonly", "yes"]
 
 
-def _session_backend_default() -> str:
-    """The backend ``AuthSettings`` gives sessions when ``SESSION_BACKEND`` is unset, read through its enum."""
-    auth = ast.parse((REPO_ROOT / "backend" / "src" / "infrastructure" / "auth" / "settings.py").read_text())
-    enums = ast.parse((REPO_ROOT / "backend" / "src" / "infrastructure" / "config" / "enums.py").read_text())
+def _backend_default(feature: str, setting: str, enum: str) -> str:
+    """The value a feature's settings give ``setting`` when it is unset, read through its enum."""
+    settings = ast.parse((REPO_ROOT / "backend" / "src" / "infrastructure" / feature / "settings.py").read_text())
     (member,) = [
         node.value.value.attr
-        for node in ast.walk(auth)
+        for node in ast.walk(settings)
         if isinstance(node, ast.AnnAssign)
         and isinstance(node.target, ast.Name)
-        and node.target.id == "SESSION_BACKEND"
+        and node.target.id == setting
         and isinstance(node.value, ast.Attribute)
         and isinstance(node.value.value, ast.Attribute)
     ]
-    (value,) = [
-        item.value.value
-        for node in ast.walk(enums)
-        if isinstance(node, ast.ClassDef) and node.name == "SessionBackend"
-        for item in node.body
-        if isinstance(item, ast.Assign)
-        and isinstance(item.targets[0], ast.Name)
-        and item.targets[0].id == member
-        and isinstance(item.value, ast.Constant)
-    ]
-    assert isinstance(value, str)
 
-    return value
+    return _enum_values(enum)[member]
+
+
+@pytest.mark.parametrize(("feature", "setting", "enum"), BACKENDS.values(), ids=lambda value: value)
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_the_stack_redis_reads_each_unset_backend_as_the_app_does(mode: str, feature: str, setting: str, enum: str):
+    """The script's fallback is the app's own default, so an unset backend counts a password exactly when the app
+    connects that feature to Redis."""
+    shell, flag, script = _redis(mode)["entrypoint"]
+
+    assert re.findall(rf"\$\{{{setting}:-(\w+)\}}", _as_compose_hands_it(script)) == [_backend_default(feature, setting, enum)]
+
+
+@pytest.mark.parametrize(("password", "elsewhere", "backend"), BACKENDS_ELSEWHERE, ids=lambda value: value)
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_password_left_from_a_backend_elsewhere_counts_for_nothing(
+    mode: str, password: str, elsewhere: str, backend: str, tmp_path: Path
+):
+    """A feature in memory, on Memcached, the database or RabbitMQ connects to no Redis, so with sessions kept elsewhere
+    too, which would borrow the cache's, a stale password of its own is neither required nor refused."""
+    stale = {elsewhere: backend, password: "stale", "SESSION_BACKEND": "database"}
+    others = {name: "s3cret" for name in BACKENDS if name not in (password, "SESSION_REDIS_PASSWORD")}
+
+    alone = _redis_start(mode, tmp_path / "alone", **stale)
+    beside = _redis_start(mode, tmp_path / "beside", **stale, **others)
+
+    assert alone.returncode == 0, alone.stderr
+    assert alone.stdout.splitlines() == ["redis-server", "--appendonly", "yes"]
+    assert beside.returncode == 0, beside.stderr
+    assert beside.stdout.splitlines()[-2:] == ["--requirepass", "s3cret"]
+
+
+def _handed_for(features: tuple[str, ...]) -> set[str]:
+    """What the stack's Redis reads for a project with ``features``: each setting only of a feature it has, and the
+    cache's password with the cache or with accounts, whose sessions borrow it."""
+    owners = {
+        "cache": {"CACHE_BACKEND"},
+        "accounts": {
+            "RATE_LIMITER_REDIS_PASSWORD",
+            "RATE_LIMITER_BACKEND",
+            *(s for s in REDIS_HANDED if s.startswith("SESSION_")),
+        },
+        "taskiq": {"TASKIQ_REDIS_PASSWORD", "TASKIQ_BROKER_TYPE"},
+    }
+    handed = set().union(*(owners[feature] for feature in features if feature in owners))
+    if {"cache", "accounts"} & set(features):
+        handed.add("CACHE_REDIS_PASSWORD")
+    return handed
+
+
+ABSENT_OWNERS = [
+    ("TASKIQ_REDIS_PASSWORD", ("accounts", "cache"), "CACHE_REDIS_PASSWORD"),
+    ("RATE_LIMITER_REDIS_PASSWORD", ("cache", "taskiq"), "TASKIQ_REDIS_PASSWORD"),
+    ("CACHE_REDIS_PASSWORD", ("taskiq",), "TASKIQ_REDIS_PASSWORD"),
+]
+"""Each password, a selection without the feature that owns it, and a password one of those features does use."""
+
+
+@pytest.mark.parametrize(("stale", "features", "real"), ABSENT_OWNERS, ids=lambda value: str(value))
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_password_of_a_feature_the_project_does_not_have_counts_for_nothing(
+    mode: str, stale: str, features: tuple[str, ...], real: str, tmp_path: Path
+):
+    """No code connects with it, so it is neither required nor refused, and the stack's Redis is not handed it."""
+    alone = _redis_start_for(list(features), mode, tmp_path / "alone", {stale: "stale"})
+    beside = _redis_start_for(list(features), mode, tmp_path / "beside", {stale: "stale", real: "s3cret"})
+    redis = _redis(mode, features=features)
+
+    assert alone.returncode == 0, alone.stderr
+    assert alone.stdout.splitlines() == ["redis-server", "--appendonly", "yes"]
+    assert beside.returncode == 0, beside.stderr
+    assert beside.stdout.splitlines()[-2:] == ["--requirepass", "s3cret"]
+    assert set(_environment(redis) or {}) == _handed_for(features)
+    assert stale not in yaml.safe_dump(redis)
+
+
+SELECTIONS_ON_REDIS = [
+    tuple(feature for feature, chosen in zip(REDIS_FEATURES, mask) if chosen)
+    for mask in itertools.product((False, True), repeat=len(REDIS_FEATURES))
+]
+"""Every combination of the features that connect to the stack's Redis."""
+
+
+@pytest.mark.parametrize("features", SELECTIONS_ON_REDIS, ids=lambda features: "+".join(features) or "none")
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_the_stack_redis_is_handed_exactly_what_the_project_s_features_read(mode: str, features: tuple[str, ...]):
+    redis = _redis(mode, features=features)
+
+    assert set(_environment(redis) or {}) == _handed_for(features)
+    assert _read_from_env_file(redis) == _handed_for(features)
 
 
 @pytest.mark.parametrize("mode", PRODUCTION_MODES)
-def test_the_stack_redis_reads_an_unset_session_backend_as_the_app_does(mode: str):
-    """The script's fallback is the app's own default, so an unset backend counts sessions exactly when the app
-    keeps them on Redis."""
-    shell, flag, script = _redis(mode)["entrypoint"]
+def test_a_project_with_no_feature_on_redis_hands_its_redis_nothing(mode: str, tmp_path: Path):
+    started = _redis_start_for([], mode, tmp_path, {})
 
-    assert re.findall(r"\$\{SESSION_BACKEND:-(\w+)\}", _as_compose_hands_it(script)) == [_session_backend_default()]
+    assert "environment" not in _redis(mode, features=())
+    assert started.stdout.splitlines() == ["redis-server", "--appendonly", "yes"], started.stderr
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_sessions_borrow_the_cache_s_password_in_a_project_without_the_cache(mode: str, tmp_path: Path):
+    """Without the cache feature the password is still the sessions' when they set none of their own, and nothing's
+    once sessions are kept elsewhere."""
+    on_redis = _redis_start_for(["accounts", "taskiq"], mode, tmp_path / "redis", {"CACHE_REDIS_PASSWORD": "x"})
+    elsewhere = _redis_start_for(
+        ["accounts", "taskiq"], mode, tmp_path / "database", {"CACHE_REDIS_PASSWORD": "x", "SESSION_BACKEND": "database"}
+    )
+
+    assert on_redis.stdout.splitlines()[-2:] == ["--requirepass", "x"], on_redis.stderr
+    assert elsewhere.stdout.splitlines() == ["redis-server", "--appendonly", "yes"], elsewhere.stderr
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_sessions_on_redis_take_the_cache_s_password_when_they_set_none_whatever_the_cache_uses(mode: str, tmp_path: Path):
+    """``SESSION_REDIS_PASSWORD`` falls back to ``CACHE_REDIS_PASSWORD``, so sessions on Redis connect with the cache's
+    password even when the cache itself is on Memcached."""
+    started = _redis_start(mode, tmp_path, CACHE_BACKEND="memcached", CACHE_REDIS_PASSWORD="x")
+
+    assert started.returncode == 0, started.stderr
+    assert started.stdout.splitlines()[-2:] == ["--requirepass", "x"]
 
 
 @pytest.mark.parametrize("mode", PRODUCTION_MODES)
@@ -965,6 +1112,11 @@ def test_the_docker_page_says_where_the_stack_redis_password_comes_from_and_that
         for part in " ".join(entry[0].split()).split("; ")
     )
     assert "`SESSION_BACKEND=redis`" in entry[0]
+    assert all(f"`{setting}`" in entry[0] for _, setting, _ in BACKENDS.values() if setting != "SESSION_BACKEND")
+    assert any(
+        "`SESSION_REDIS_PASSWORD`" in part and "cache's" in part for part in re.split(r"[;,] ", " ".join(entry[0].split()))
+    )
+    assert "doesn't have" in " ".join(entry[0].split())
 
 
 def _docker_page_section(heading: str) -> str:

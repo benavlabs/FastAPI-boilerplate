@@ -186,21 +186,47 @@ services:
 
   redis:
     image: redis:7-alpine
+{%- if "cache" in features or "accounts" in features or "taskiq" in features %}
     environment:
+{%- endif %}
+{%- if "cache" in features or "accounts" in features %}
       CACHE_REDIS_PASSWORD: ${CACHE_REDIS_PASSWORD:-}
-      RATE_LIMITER_REDIS_PASSWORD: ${RATE_LIMITER_REDIS_PASSWORD:-}
+{%- endif %}
+{%- if "cache" in features %}
+      CACHE_BACKEND: ${CACHE_BACKEND:-}
+{%- endif %}
+{%- if "taskiq" in features %}
       TASKIQ_REDIS_PASSWORD: ${TASKIQ_REDIS_PASSWORD:-}
+      TASKIQ_BROKER_TYPE: ${TASKIQ_BROKER_TYPE:-}
+{%- endif %}
+{%- if "accounts" in features %}
+      RATE_LIMITER_REDIS_PASSWORD: ${RATE_LIMITER_REDIS_PASSWORD:-}
+      RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}
       SESSION_REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD:-}
       SESSION_BACKEND: ${SESSION_BACKEND:-}
       SESSION_REDIS_URL: ${SESSION_REDIS_URL:-}
       SESSION_REDIS_HOST: ${SESSION_REDIS_HOST:-}
+{%- endif %}
     entrypoint:
       - sh
       - -c
       - |
+        cache=""
+{%- if "cache" in features %}
+        if [ "$${CACHE_BACKEND:-redis}" = redis ]; then cache="$${CACHE_REDIS_PASSWORD:-}"; fi
+{%- endif %}
+        limiter=""
+{%- if "accounts" in features %}
+        if [ "$${RATE_LIMITER_BACKEND:-redis}" = redis ]; then limiter="$${RATE_LIMITER_REDIS_PASSWORD:-}"; fi
+{%- endif %}
+        broker=""
+{%- if "taskiq" in features %}
+        if [ "$${TASKIQ_BROKER_TYPE:-redis}" = redis ]; then broker="$${TASKIQ_REDIS_PASSWORD:-}"; fi
+{%- endif %}
         session=""
+{%- if "accounts" in features %}
         if [ "$${SESSION_BACKEND:-redis}" = redis ]; then
-          session="$${SESSION_REDIS_PASSWORD:-}"
+          session="$${SESSION_REDIS_PASSWORD:-$${CACHE_REDIS_PASSWORD:-}}"
           url="$${SESSION_REDIS_URL:-}"
           if [ -n "$$url" ]; then
             authority="$${url#*://}"
@@ -231,8 +257,9 @@ services:
             esac
           fi
         fi
-        password="$${CACHE_REDIS_PASSWORD:-$${RATE_LIMITER_REDIS_PASSWORD:-$${TASKIQ_REDIS_PASSWORD:-$$session}}}"
-        for value in "$${CACHE_REDIS_PASSWORD:-}" "$${RATE_LIMITER_REDIS_PASSWORD:-}" "$${TASKIQ_REDIS_PASSWORD:-}" "$$session"; do
+{%- endif %}
+        password="$${cache:-$${limiter:-$${broker:-$$session}}}"
+        for value in "$$cache" "$$limiter" "$$broker" "$$session"; do
           if [ -n "$$value" ] && [ "$$value" != "$$password" ]; then
             echo "The Redis passwords in backend/.env differ, and this stack runs one Redis: set them to one value." >&2
             exit 1
