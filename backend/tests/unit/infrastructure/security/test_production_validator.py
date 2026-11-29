@@ -58,6 +58,16 @@ class TestProductionSecurityValidator:
             "RATE_LIMITER_REDIS_PORT": 6379,
             "RATE_LIMITER_REDIS_DB": 1,
             "RATE_LIMITER_REDIS_PASSWORD": None,
+            "CACHE_REDIS_SSL": False,
+            "RATE_LIMITER_REDIS_SSL": False,
+            "TASKIQ_BROKER_TYPE": "rabbitmq",
+            "TASKIQ_RABBITMQ_USER": "queue",
+            "TASKIQ_RABBITMQ_PASSWORD": "a-real-password",
+            "TASKIQ_REDIS_HOST": "localhost",
+            "TASKIQ_REDIS_PORT": 6379,
+            "TASKIQ_REDIS_DB": 3,
+            "TASKIQ_REDIS_PASSWORD": "secure_redis_password",
+            "TASKIQ_REDIS_SSL": False,
         }
         defaults.update(overrides)
 
@@ -296,6 +306,34 @@ class TestProductionSecurityValidator:
         shared_warnings = [record for record in caplog.records if "sharing the same Redis instance" in record.message]
         assert shared_warnings == []
 
+    @pytest.mark.parametrize(
+        ("url", "db"),
+        [
+            ("redis://:pw@redis:6379/2", 2),
+            ("redis://:pw@redis?db=3", 3),
+            ("redis://:pw@redis:6379/2?db=3", 3),
+            ("redis://:pw@redis/2?db=3&db=4", 3),
+            ("redis://:pw@redis/2#fragment", 2),
+            ("redis://:pw@redis", 0),
+        ],
+    )
+    def test_a_session_url_s_database_is_the_one_the_client_connects_to(self, url: str, db: int):
+        """The client takes ``?db=`` over the path and ignores a fragment, so the sharing check does too."""
+        settings = self.create_mock_settings(SESSION_REDIS_URL=url)
+
+        (sessions,) = [
+            c for c in ProductionSecurityValidator(settings)._get_redis_configurations() if c["service"] == "sessions"
+        ]
+
+        assert sessions["db"] == db
+
+    def test_sessions_on_the_cache_s_database_by_query_share_it(self):
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis", CACHE_REDIS_DB=3, SESSION_REDIS_URL="redis://:pw@localhost?db=3"
+        )
+
+        assert any("sharing the same Redis instance" in w for w in ProductionSecurityValidator(settings)._collect_warnings())
+
     def test_sessions_sharing_cache_redis_db_logs_warning(self, caplog):
         """A session URL pointing at the cache database is reported as sharing."""
         settings = self.create_mock_settings(
@@ -466,6 +504,102 @@ class TestProductionSecurityValidator:
         ssl_warnings = [log for log in warning_logs if "not using SSL/TLS" in log.message]
         assert len(ssl_warnings) > 0
 
+    def test_a_redis_on_the_ipv6_loopback_draws_no_tls_warning(self):
+        """``::1`` is this machine, as ``127.0.0.1`` is, by host setting or by URL."""
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis", CACHE_REDIS_HOST="::1", SESSION_REDIS_URL="redis://:secure_redis_password@[::1]:6379/2"
+        )
+
+        assert not [w for w in ProductionSecurityValidator(settings)._collect_warnings() if "not using SSL/TLS" in w]
+
+    @pytest.mark.parametrize("service", ["CACHE", "RATE_LIMITER", "TASKIQ"])
+    def test_the_compose_stack_s_own_redis_draws_no_tls_warning(self, service: str):
+        """The generated stacks run Redis as the service ``redis``, plaintext on their own network by design."""
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis",
+            RATE_LIMITER_ENABLED=True,
+            TASKIQ_BROKER_TYPE="redis",
+            SESSION_REDIS_URL="redis://:secure_redis_password@redis:6379/2",
+            **{f"{service}_REDIS_HOST": "redis", f"{service}_REDIS_PASSWORD": "secure_redis_password"},
+        )
+
+        assert not [w for w in ProductionSecurityValidator(settings)._collect_warnings() if "not using SSL/TLS" in w]
+
+    def test_the_stack_s_redis_named_in_capitals_draws_no_tls_warning_either(self):
+        settings = self.create_mock_settings(CACHE_BACKEND="redis", CACHE_REDIS_HOST="REDIS")
+
+        assert not [w for w in ProductionSecurityValidator(settings)._collect_warnings() if "not using SSL/TLS" in w]
+
+    def test_a_redis_on_a_host_that_only_starts_with_the_stack_s_name_still_draws_one(self):
+        settings = self.create_mock_settings(CACHE_BACKEND="redis", CACHE_REDIS_HOST="redis.example.com")
+
+        assert any("not using SSL/TLS" in w for w in ProductionSecurityValidator(settings)._collect_warnings())
+
+    @pytest.mark.parametrize("service", ["CACHE", "RATE_LIMITER", "TASKIQ"])
+    def test_an_external_redis_over_tls_draws_no_ssl_warning(self, service: str, caplog):
+        """The setting each client connects with is the one the check reads."""
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis",
+            RATE_LIMITER_ENABLED=True,
+            TASKIQ_BROKER_TYPE="redis",
+            **{f"{service}_REDIS_HOST": "redis.example.com", f"{service}_REDIS_SSL": True},
+        )
+
+        assert not any(
+            "not using SSL/TLS" in warning and service.lower() in warning
+            for warning in ProductionSecurityValidator(settings)._collect_warnings()
+        )
+
+    def test_the_broker_redis_without_a_password_is_warned_about(self):
+        """Anybody who reaches the broker's Redis can enqueue a task the worker runs."""
+        settings = self.create_mock_settings(TASKIQ_BROKER_TYPE="redis", TASKIQ_REDIS_PASSWORD=None)
+
+        assert any(
+            "taskiq" in warning and "no password" in warning
+            for warning in ProductionSecurityValidator(settings)._collect_warnings()
+        )
+
+    def test_an_external_broker_redis_without_tls_is_warned_about(self):
+        settings = self.create_mock_settings(TASKIQ_BROKER_TYPE="redis", TASKIQ_REDIS_HOST="redis.example.com")
+
+        assert any(
+            "taskiq" in warning and "not using SSL/TLS" in warning
+            for warning in ProductionSecurityValidator(settings)._collect_warnings()
+        )
+
+    def test_a_broker_redis_with_a_password_over_tls_draws_no_warning(self):
+        settings = self.create_mock_settings(
+            TASKIQ_BROKER_TYPE="redis", TASKIQ_REDIS_HOST="redis.example.com", TASKIQ_REDIS_SSL=True
+        )
+
+        assert not [warning for warning in ProductionSecurityValidator(settings)._collect_warnings() if "taskiq" in warning]
+
+    def test_the_broker_redis_is_left_alone_on_rabbitmq(self):
+        settings = self.create_mock_settings(
+            TASKIQ_BROKER_TYPE="rabbitmq", TASKIQ_REDIS_HOST="redis.example.com", TASKIQ_REDIS_PASSWORD=None
+        )
+
+        assert not [warning for warning in ProductionSecurityValidator(settings)._collect_warnings() if "taskiq" in warning]
+
+    def test_the_broker_sharing_the_cache_redis_db_is_warned_about(self):
+        settings = self.create_mock_settings(CACHE_BACKEND="redis", CACHE_REDIS_DB=3, TASKIQ_BROKER_TYPE="redis")
+
+        assert any(
+            "sharing the same Redis instance" in warning and "taskiq" in warning
+            for warning in ProductionSecurityValidator(settings)._collect_warnings()
+        )
+
+    def test_the_broker_on_another_port_of_the_cache_host_does_not_share_its_db(self):
+        settings = self.create_mock_settings(
+            CACHE_BACKEND="redis", CACHE_REDIS_DB=3, TASKIQ_BROKER_TYPE="redis", TASKIQ_REDIS_PORT=6380
+        )
+
+        assert not [
+            warning
+            for warning in ProductionSecurityValidator(settings)._collect_warnings()
+            if "sharing the same Redis instance" in warning
+        ]
+
     def test_localhost_redis_no_ssl_warning(self, caplog):
         """Test that localhost Redis without SSL doesn't log SSL warning."""
         settings = self.create_mock_settings(CACHE_BACKEND="redis", CACHE_REDIS_HOST="localhost")
@@ -552,6 +686,28 @@ class TestWhatElseProductionRefuses:
         assert any("FRONTEND_URL" in error for error in errors)
 
 
+@pytest.mark.parametrize(
+    ("url", "plaintext"),
+    [
+        ("http://app.example.com", True),
+        ("staging.internal", True),
+        ("ftp://app.example.com", True),
+        ("  http://app.example.com  ", True),
+        ("https://app.example.com", False),
+        ("HTTPS://app.example.com", False),
+        ("  https://app.example.com  ", False),
+        ("", False),
+        ("   ", False),
+    ],
+)
+def test_a_frontend_url_is_plaintext_unless_it_names_https(url: str, plaintext: bool):
+    """A link without a scheme or with another one carries its token as openly as ``http``; an empty value
+    is the other check's to refuse."""
+    settings = TestProductionSecurityValidator().create_mock_settings(FRONTEND_URL=url)
+
+    assert ProductionSecurityValidator(settings)._is_frontend_url_plaintext() is plaintext
+
+
 class TestWhatStagingRefuses:
     """Staging runs on the internet, often against a copy of production's data."""
 
@@ -578,6 +734,29 @@ class TestWhatStagingRefuses:
 
     def test_a_staging_deployment_that_holds_up_passes(self):
         self._staging().validate_production_security()
+
+    def test_a_frontend_url_over_http_is_warned_about_not_refused(self, caplog):
+        """Plenty of staging deployments answer on an internal http address, so refusing one would
+        break them; the links built from it still carry their tokens in the clear, so it is said."""
+        self._staging(FRONTEND_URL="http://staging.internal").validate_production_security()
+
+        assert [record for record in caplog.records if record.levelname == "WARNING" and "FRONTEND_URL" in record.message]
+
+    def test_a_frontend_url_over_https_draws_no_warning(self, caplog):
+        self._staging().validate_production_security()
+
+        assert not [record for record in caplog.records if record.levelname == "WARNING"]
+
+    def test_what_only_production_warns_about_is_left_to_production(self, caplog):
+        self._staging(DEBUG=True, CACHE_BACKEND="redis").validate_production_security()
+
+        assert not [record for record in caplog.records if record.levelname == "WARNING"]
+
+    def test_a_frontend_url_over_http_is_left_alone_without_the_accounts_feature(self):
+        """A project with no accounts builds no link from ``FRONTEND_URL``."""
+        settings = CoreSettings(ENVIRONMENT=EnvironmentOption.STAGING, FRONTEND_URL="http://staging.internal")
+
+        assert ProductionSecurityValidator(cast(Settings, settings))._collect_staging_warnings() == []
 
 
 class TestAProjectWithoutTheseFeatures:
@@ -610,7 +789,8 @@ class TestAProjectWithoutTheseFeatures:
 
     def test_the_core_checks_still_run(self):
         """Dropping features must not drop the checks that hold for every project."""
-        validator = ProductionSecurityValidator(cast(Settings, CoreSettings(ENVIRONMENT=EnvironmentOption.PRODUCTION)))
+        settings = CoreSettings(ENVIRONMENT=EnvironmentOption.PRODUCTION, SECRET_KEY="change-me")
+        validator = ProductionSecurityValidator(cast(Settings, settings))
 
         errors = validator._validate_critical_security()
 
@@ -638,7 +818,7 @@ class TestTheSecretKeyRule:
         The rules do refuse a few generated keys: one hex key in 12.6 million runs
         through eight consecutive digits, and a ``token_urlsafe`` key walks
         neighbouring keys over 0.6 of its length at around one in ten million (one
-        such key in a 10,000,000 sample, none in a second). ``bp env gen-secret``
+        such key in a 10,000,000 sample, none in a second). ``fastro env secret``
         draws again rather than printing those, and the seed here is fixed so that
         this sweep states what the rules do instead of drawing a lottery.
         """

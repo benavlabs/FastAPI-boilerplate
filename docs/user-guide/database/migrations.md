@@ -31,6 +31,12 @@ Tracked, reviewable, reversible schema changes — what you want for anything be
     want ([Composable Features](../composable-features.md)), then generate the baseline for what's
     left.
 
+    **The script does all of this.** `uv run --no-sync python -m scripts.baseline` starts a
+    throwaway Postgres, autogenerates the revision against it, checks that applying it recreates
+    exactly what the models declare, and leaves it in `migrations/versions/` to commit; `--check`
+    deletes it again. The rest of this section is the same thing by hand, for when Docker isn't
+    there.
+
     **Generate it against a database with nothing in it.** Autogenerate writes the difference
     between the models and the database it connects to, so pointing it at a database that already
     has the schema — a dev stack, which `CREATE_TABLES_ON_STARTUP` built with `create_all` — writes
@@ -39,18 +45,18 @@ Tracked, reviewable, reversible schema changes — what you want for anything be
 
     ```bash
     # from the repository root, with the local stack up
-    docker compose exec postgres createdb -U postgres baseline_tmp
+    docker compose --env-file ./backend/.env exec postgres createdb -U postgres baseline_tmp
 
     cd backend
     POSTGRES_SERVER=localhost POSTGRES_PORT=5432 POSTGRES_DB=baseline_tmp \
         CREATE_TABLES_ON_STARTUP=false uv run --no-sync alembic revision --autogenerate -m baseline
 
-    cd .. && docker compose exec postgres dropdb -U postgres baseline_tmp
+    cd .. && docker compose --env-file ./backend/.env exec postgres dropdb -U postgres baseline_tmp
     ```
 
     `POSTGRES_USER` and `POSTGRES_PASSWORD` come from your `.env`; only the server, the port and the
     database name are overridden here. Use the port the stack publishes if it isn't 5432
-    (`docker compose port postgres 5432`).
+    (`docker compose --env-file ./backend/.env port postgres 5432`).
 
     `POSTGRES_SERVER` matters as much as the database name: `.env.example` ships it as `postgres`,
     the compose service, which doesn't resolve from your shell — the command dies with
@@ -76,9 +82,9 @@ Tracked, reviewable, reversible schema changes — what you want for anything be
     one account per address whatever case it was written in. A database written by an older version
     can hold `Foo@x.com` and `foo@x.com` at once, and creating the index on it fails. Run
     `uv run --no-sync python scripts/canonicalize_emails.py` from `backend/` first, or
-    `docker compose exec api python -m scripts.canonicalize_emails` in the container: it rewrites
-    the stored addresses into the canonical form and adds the index, or names the colliding
-    addresses and changes nothing.
+    `docker compose --env-file ./backend/.env exec api python -m scripts.canonicalize_emails` in the
+    container: it rewrites the stored addresses into the canonical form and adds the index, or names
+    the colliding addresses and changes nothing.
 
 !!! warning "Avatar URLs stored before the column had a length"
     `User.profile_image_url` is `String(2048)`, so the panel and a seeding script are held to the
@@ -176,8 +182,8 @@ describes the path those databases actually took.
     Or in the container, where the working directory is `/app/src` and the path form finds nothing:
 
     ```bash
-    docker compose exec api python -m scripts.canonicalize_emails
-    docker compose exec api python -m scripts.cleanup_api_key_json
+    docker compose --env-file ./backend/.env exec api python -m scripts.canonicalize_emails
+    docker compose --env-file ./backend/.env exec api python -m scripts.cleanup_api_key_json
     ```
 2. Generate the baseline against an empty database, review it, commit it (above).
 3. `alembic stamp <baseline revision>` on each database that already has the tables.
@@ -447,19 +453,19 @@ ENVIRONMENT=production CONFIRM_PRODUCTION_MIGRATION=yes uv run --no-sync alembic
 
 ### Docker Migration Job
 
-`bp deploy generate prod` (and `nginx`) writes a `migrate` service for this, built from the `migrate`
+`fastro make deploy prod` (and `nginx`) writes a `migrate` service for this, built from the `migrate`
 stage in `backend/Dockerfile`, which runs `alembic upgrade head` and exits. It sits behind a compose
 profile, and nothing waits on it:
 
 ```bash
-docker compose --profile migrate run --rm migrate   # then, only if it succeeded:
-docker compose up -d
+docker compose --env-file ./backend/.env --profile migrate run --rm migrate   # then, only if it succeeded:
+docker compose --env-file ./backend/.env up -d
 ```
 
 Running it first and restarting afterwards is the order that matters: a migration that fails leaves
 the old code serving on the old schema, instead of restarting the API into a schema it can't use.
 Deploying a schema change to a running stack is the same two steps — migrate, then
-`docker compose up -d` to replace the containers that changed.
+`docker compose --env-file ./backend/.env up -d` to replace the containers that changed.
 
 ## Best Practices
 

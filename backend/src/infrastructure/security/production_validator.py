@@ -5,7 +5,7 @@ checking for common misconfigurations that could lead to security vulnerabilitie
 """
 
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from ..config.enums import EmailBackend, RateLimiterBackend, SessionBackend, TaskiqBrokerType
 from ..config.settings import EnvironmentOption, Settings
@@ -15,6 +15,10 @@ from .secret_key import is_weak_secret_key
 logger = get_logger()
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
+
+PLAINTEXT_REDIS_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "redis"})
+"""Hosts a Redis may answer on without TLS: this machine, and ``redis``, the service the generated compose
+stacks run on their own network."""
 
 ACCOUNTS_SETTING = "SESSION_TIMEOUT_MINUTES"
 """A setting only the accounts feature brings, which is how its presence is read."""
@@ -110,8 +114,9 @@ class ProductionSecurityValidator:
                                    that should prevent production deployment.
 
         Note:
-            This method only runs validation in production environments.
-            For non-production environments, it logs a debug message and returns.
+            This method runs validation in production and staging. Staging is held to a
+            subset of the critical checks, and warns only on a FRONTEND_URL that isn't HTTPS.
+            Other environments log a debug message and return.
 
             The validation process includes:
             - Critical security checks (raise exceptions)
@@ -144,8 +149,7 @@ class ProductionSecurityValidator:
             self.logger.error(error_msg)
             raise ProductionSecurityError(error_msg)
 
-        if self._is_production():
-            self._validate_warning_security()
+        self._validate_warning_security()
 
         self.logger.info(f"{environment.capitalize()} security validation completed successfully")
 
@@ -389,22 +393,43 @@ class ProductionSecurityValidator:
             While these don't prevent startup, they should be addressed
             to maintain optimal security posture.
 
+            Staging collects only ``_collect_staging_warnings()``, a
+            ``FRONTEND_URL`` that isn't HTTPS.
+
         Example:
             Warning issues that would be detected:
             - Redis without password authentication
             - Session timeout too long
             - Weak admin usernames or passwords
         """
-        warnings = self._collect_warnings()
+        warnings = self._collect_warnings() if self._is_production() else self._collect_staging_warnings()
+        environment = self.settings.ENVIRONMENT
 
         for warning in warnings:
-            self.logger.warning(f"PRODUCTION SECURITY WARNING: {warning}")
+            self.logger.warning(f"{environment.upper()} SECURITY WARNING: {warning}")
 
         if warnings:
             self.logger.warning(
-                f"Found {len(warnings)} production security warnings. "
+                f"Found {len(warnings)} {environment} security warnings. "
                 "While not critical, these should be reviewed for optimal security."
             )
+
+    def _collect_staging_warnings(self) -> list[str]:
+        """The concerns worth raising in staging that don't prevent its startup.
+
+        Plenty of staging deployments answer on an internal ``http`` address, so a plaintext
+        ``FRONTEND_URL`` is said rather than refused there; the links built from it still carry
+        their tokens in the clear.
+        """
+        if not self._has_accounts_to_email() or not self._is_frontend_url_plaintext():
+            return []
+
+        return [
+            f"FRONTEND_URL is {self.settings.FRONTEND_URL!r} in staging, which is not HTTPS. Every "
+            "verification, password-reset and email-change link is built from it, so each one "
+            "carries its token over a connection anybody on the path can read. Fine on a network "
+            "only the team reaches; use HTTPS anywhere else."
+        ]
 
     def _collect_warnings(self) -> list[str]:
         """The security concerns worth raising that don't prevent startup."""
@@ -561,7 +586,7 @@ class ProductionSecurityValidator:
             - Instance isolation between services
 
             Multiple Redis instances may be configured for different
-            services (cache, rate limiting, sessions, admin).
+            services (cache, rate limiting, sessions, the taskiq broker).
         """
         warnings = []
 
@@ -575,7 +600,7 @@ class ProductionSecurityValidator:
                     f"to prevent unauthorized access."
                 )
 
-            if not config["ssl"] and config["host"] not in ["localhost", "127.0.0.1"]:
+            if not config["ssl"] and str(config["host"]).lower() not in PLAINTEXT_REDIS_HOSTS:
                 warnings.append(
                     f"Redis instance for {config['service']} ({config['host']}:{config['port']}) "
                     f"is not using SSL/TLS encryption. Consider enabling SSL for production."
@@ -596,8 +621,8 @@ class ProductionSecurityValidator:
 
         Note:
             This method collects Redis configurations from all services
-            that may use Redis including cache, rate limiting, admin
-            interface, and session storage.
+            that may use Redis including cache, rate limiting, session
+            storage and the taskiq broker.
         """
         configs = []
 
@@ -609,7 +634,7 @@ class ProductionSecurityValidator:
                     "port": self._feature_setting("CACHE_REDIS_PORT", 0),
                     "db": self._feature_setting("CACHE_REDIS_DB", 0),
                     "password": self._feature_setting("CACHE_REDIS_PASSWORD", None),
-                    "ssl": False,
+                    "ssl": self._feature_setting("CACHE_REDIS_SSL", False),
                 }
             )
 
@@ -621,19 +646,32 @@ class ProductionSecurityValidator:
                     "port": self._feature_setting("RATE_LIMITER_REDIS_PORT", 0),
                     "db": self._feature_setting("RATE_LIMITER_REDIS_DB", 0),
                     "password": self._feature_setting("RATE_LIMITER_REDIS_PASSWORD", None),
-                    "ssl": False,
+                    "ssl": self._feature_setting("RATE_LIMITER_REDIS_SSL", False),
                 }
             )
 
         if self._feature_setting("SESSION_BACKEND", "") == "redis":
             configs.append(self._redis_configuration_from_url("sessions", self._feature_setting("SESSION_REDIS_URL", "")))
 
+        if self._feature_setting("TASKIQ_BROKER_TYPE", "") == TaskiqBrokerType.REDIS.value:
+            configs.append(
+                {
+                    "service": "taskiq",
+                    "host": self._feature_setting("TASKIQ_REDIS_HOST", ""),
+                    "port": self._feature_setting("TASKIQ_REDIS_PORT", 0),
+                    "db": self._feature_setting("TASKIQ_REDIS_DB", 0),
+                    "password": self._feature_setting("TASKIQ_REDIS_PASSWORD", None),
+                    "ssl": self._feature_setting("TASKIQ_REDIS_SSL", False),
+                }
+            )
+
         return configs
 
     def _redis_configuration_from_url(self, service: str, url: str) -> dict:
-        """Describe the Redis connection a service will open from its URL."""
+        """Describe the Redis connection a service will open from its URL, its database read as the client reads it:
+        ``?db=`` over the path."""
         parts = urlsplit(url)
-        db = parts.path.lstrip("/")
+        db = parse_qs(parts.query).get("db", [parts.path.lstrip("/")])[0]
         return {
             "service": service,
             "host": parts.hostname,

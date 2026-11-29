@@ -20,10 +20,11 @@ That's the whole admin-specific config. Everything else (engine, models, mount p
 
 ### Backing Settings Classes
 
-The variables map to two settings classes in `src/infrastructure/config/settings.py`:
+The variables map to three settings classes:
 
-- **`AdminSettings`** — `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEFAULT_TIER_NAME`. Used by both the admin panel login *and* `scripts/setup_initial_data.py` to bootstrap the first superuser.
-- **`SQLAdminSettings`** — `ADMIN_ENABLED`. Single toggle for the admin panel.
+- **`FirstSuperuserSettings`** in `src/infrastructure/auth/settings.py`: `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`. Used by both the admin panel login *and* `scripts/setup_initial_data.py` to bootstrap the first superuser.
+- **`TierSettings`** in `src/modules/tier/settings.py`: `DEFAULT_TIER_NAME`, the tier `scripts/setup_initial_data.py` creates and a new account is given.
+- **`SQLAdminSettings`** in `src/interfaces/admin/settings.py`: `ADMIN_ENABLED`. Single toggle for the admin panel.
 
 ## What Happens at Startup
 
@@ -222,17 +223,18 @@ For production behind HTTPS, you'll typically want to:
 
 ### Development
 
-The default `.env.example` is already development-ready:
+The default `.env.example` leaves the panel off:
 
 ```env
 ENVIRONMENT=development
-ADMIN_ENABLED=true
+ADMIN_ENABLED=false
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=Change-Me-Now-1!
 SECRET_KEY=insecure-secret-key-change-this-in-production
 ```
 
-Open <http://localhost:8000/admin>, log in, and you have access to Users and Tiers.
+Set `ADMIN_ENABLED=true` in your `.env`, restart, then open <http://localhost:8000/admin>, log in,
+and you have access to Users and Tiers.
 
 ### Production Hardening
 
@@ -276,7 +278,7 @@ uv run --no-sync python -c "from src.infrastructure.config.settings import get_s
 ### Login form keeps rejecting credentials
 - Confirm `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `backend/.env` match what you're typing
 - Restart the app after changing env vars (settings are read at startup)
-- If running in Docker, confirm the env vars are actually reaching the container (`docker compose exec api env | grep ADMIN_`)
+- If running in Docker, confirm the env vars are actually reaching the container (`docker compose --env-file ./backend/.env exec api env | grep ADMIN_`)
 
 ### Admin session keeps logging out
 The cookie expires 8 hours after login. To change that, edit `SESSION_MAX_AGE_SECONDS` in
