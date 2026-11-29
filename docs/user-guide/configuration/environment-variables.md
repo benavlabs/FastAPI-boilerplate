@@ -168,6 +168,9 @@ TASKIQ_RETRY_DELAY_SECONDS=0
 
 ### Redis broker
 
+In a project generated with `taskiq.broker=redis`, the default, whose `.env.example` is the only
+one that has them:
+
 ```env
 TASKIQ_REDIS_HOST=redis
 TASKIQ_REDIS_PORT=6379

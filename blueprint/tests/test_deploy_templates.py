@@ -710,10 +710,11 @@ def _redis_start(mode: str, tmp_path: Path, **environment: str) -> subprocess.Co
 
 REDIS_HANDED = {
     *(f"{service}_REDIS_PASSWORD" for service in ("CACHE", "RATE_LIMITER", "TASKIQ", "SESSION")),
+    "SESSION_BACKEND",
     "SESSION_REDIS_URL",
     "SESSION_REDIS_HOST",
 }
-"""What the stack's Redis reads from ``backend/.env``: the passwords, and where sessions connect."""
+"""What the stack's Redis reads from ``backend/.env``: the passwords, and whether and where sessions connect."""
 
 
 @pytest.mark.parametrize("mode", PRODUCTION_MODES)
@@ -791,6 +792,71 @@ def test_a_production_stack_redis_takes_the_password_of_a_session_url_naming_it(
     assert alone.stdout.splitlines()[-2:] == ["--requirepass", password], alone.stderr
     assert shared.stdout.splitlines()[-2:] == ["--requirepass", password], shared.stderr
     assert other.returncode != 0 and other.stdout == ""
+
+
+@pytest.mark.parametrize("backend", ["database", "memory"])
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_a_session_password_left_over_from_redis_sessions_counts_for_nothing(mode: str, backend: str, tmp_path: Path):
+    """Sessions kept elsewhere connect to no Redis, so a stale password of theirs is neither required nor refused,
+    nor is a stale URL's, however it is written."""
+    stale = {"SESSION_BACKEND": backend, "SESSION_REDIS_PASSWORD": "stale"}
+
+    alone = _redis_start(mode, tmp_path / "alone", **stale)
+    beside = _redis_start(mode, tmp_path / "beside", **stale, CACHE_REDIS_PASSWORD="s3cret")
+    url = _redis_start(mode, tmp_path / "url", SESSION_BACKEND=backend, SESSION_REDIS_URL="redis://:a%40b@redis:6379/2")
+
+    assert alone.returncode == 0, alone.stderr
+    assert alone.stdout.splitlines() == ["redis-server", "--appendonly", "yes"]
+    assert beside.returncode == 0, beside.stderr
+    assert beside.stdout.splitlines()[-2:] == ["--requirepass", "s3cret"]
+    assert url.returncode == 0, url.stderr
+    assert url.stdout.splitlines() == ["redis-server", "--appendonly", "yes"]
+
+
+def _session_backend_default() -> str:
+    """The backend ``AuthSettings`` gives sessions when ``SESSION_BACKEND`` is unset, read through its enum."""
+    auth = ast.parse((REPO_ROOT / "backend" / "src" / "infrastructure" / "auth" / "settings.py").read_text())
+    enums = ast.parse((REPO_ROOT / "backend" / "src" / "infrastructure" / "config" / "enums.py").read_text())
+    (member,) = [
+        node.value.value.attr
+        for node in ast.walk(auth)
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "SESSION_BACKEND"
+        and isinstance(node.value, ast.Attribute)
+        and isinstance(node.value.value, ast.Attribute)
+    ]
+    (value,) = [
+        item.value.value
+        for node in ast.walk(enums)
+        if isinstance(node, ast.ClassDef) and node.name == "SessionBackend"
+        for item in node.body
+        if isinstance(item, ast.Assign)
+        and isinstance(item.targets[0], ast.Name)
+        and item.targets[0].id == member
+        and isinstance(item.value, ast.Constant)
+    ]
+    assert isinstance(value, str)
+
+    return value
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_the_stack_redis_reads_an_unset_session_backend_as_the_app_does(mode: str):
+    """The script's fallback is the app's own default, so an unset backend counts sessions exactly when the app
+    keeps them on Redis."""
+    shell, flag, script = _redis(mode)["entrypoint"]
+
+    assert re.findall(r"\$\{SESSION_BACKEND:-(\w+)\}", _as_compose_hands_it(script)) == [_session_backend_default()]
+
+
+@pytest.mark.parametrize("mode", PRODUCTION_MODES)
+def test_sessions_on_redis_by_name_or_by_default_count_their_password(mode: str, tmp_path: Path):
+    named = _redis_start(mode, tmp_path / "named", SESSION_BACKEND="redis", SESSION_REDIS_PASSWORD="x")
+    unset = _redis_start(mode, tmp_path / "unset", SESSION_REDIS_PASSWORD="x")
+
+    assert named.stdout.splitlines()[-2:] == ["--requirepass", "x"], named.stderr
+    assert unset.stdout.splitlines()[-2:] == ["--requirepass", "x"], unset.stderr
 
 
 @pytest.mark.parametrize("mode", PRODUCTION_MODES)
@@ -898,6 +964,7 @@ def test_the_docker_page_says_where_the_stack_redis_password_comes_from_and_that
         "`SESSION_REDIS_URL` on the host `redis`" in part and "password" in part and "percent-encoded" in part
         for part in " ".join(entry[0].split()).split("; ")
     )
+    assert "`SESSION_BACKEND=redis`" in entry[0]
 
 
 def _docker_page_section(heading: str) -> str:

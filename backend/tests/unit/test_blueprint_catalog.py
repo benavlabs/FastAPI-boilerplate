@@ -2462,8 +2462,12 @@ def test_no_marker_sits_anywhere_but_under_a_header():
 
 CHOSEN_SERVICES = {"cache.backend=memcached": "CACHE_MEMCACHED_", "taskiq.broker=rabbitmq": "TASKIQ_RABBITMQ_"}
 
+KEPT_ONLY_WHERE_CHOSEN = {**CHOSEN_SERVICES, "taskiq.broker=redis": "TASKIQ_REDIS_"}
+"""Every choice whose settings a project without it has no use for, the default broker's among them: a project on
+RabbitMQ runs no Redis broker to point anywhere."""
 
-@pytest.mark.parametrize(("choice", "prefix"), CHOSEN_SERVICES.items())
+
+@pytest.mark.parametrize(("choice", "prefix"), KEPT_ONLY_WHERE_CHOSEN.items())
 def test_a_chosen_service_s_settings_are_kept_only_where_it_is_chosen(choice: str, prefix: str):
     """A project without the choice runs no such service to point anywhere, so its example names
     none, neither as a setting nor in the comments of a section it keeps."""
@@ -2478,6 +2482,25 @@ def test_a_chosen_service_s_settings_are_kept_only_where_it_is_chosen(choice: st
     assert settings
     assert [(marker, variables) for _, marker, variables in holding] == [(f"# @fastro if={choice}", settings)]
     assert naming <= {title for title, _, _ in holding}
+
+
+BROKER_PAGES = {
+    "docs/user-guide/configuration/environment-variables.md": True,
+    "docs/user-guide/background-tasks/index.md": True,
+    "docs/getting-started/configuration.md": False,
+    "docs/user-guide/configuration/index.md": False,
+}
+"""The pages that present ``.env.example``'s taskiq settings, and whether each shows the RabbitMQ block too."""
+
+
+@pytest.mark.parametrize(("page", "shows_rabbitmq"), BROKER_PAGES.items())
+def test_the_pages_that_copy_the_broker_settings_name_the_choice_that_keeps_them(page: str, shows_rabbitmq: bool):
+    """Only a project on the Redis broker has its settings in ``.env.example``, as only one on RabbitMQ has those."""
+    text = (REPO_ROOT / page).read_text()
+
+    assert re.search(r"^TASKIQ_REDIS_HOST=", text, re.M)
+    assert "`taskiq.broker=redis`" in text and "`taskiq.broker=rabbitmq`" in text
+    assert bool(re.search(r"^# TASKIQ_RABBITMQ_USER=", text, re.M)) is shows_rabbitmq
 
 
 @pytest.mark.parametrize(("choice", "prefix"), CHOSEN_SERVICES.items())

@@ -136,10 +136,11 @@ In the `prod` and `nginx` stacks it requires the password the app connects with,
 `CACHE_REDIS_PASSWORD`, `RATE_LIMITER_REDIS_PASSWORD`, `TASKIQ_REDIS_PASSWORD` or
 `SESSION_REDIS_PASSWORD` sets in `backend/.env`. The cache, the rate limiter and the broker always
 connect to this one Redis, so give them one value: it refuses to start when two differ, and runs
-without a password when none is set. Sessions connect to it too unless `SESSION_REDIS_URL` or
-`SESSION_REDIS_HOST` names another host, and only then is their password left out; a
-`SESSION_REDIS_URL` on the host `redis` gives its own password, written unencoded, and the stack
-refuses a percent-encoded one. The `local` stack runs it without one.
+without a password when none is set. Sessions on `SESSION_BACKEND=redis` connect to it too unless
+`SESSION_REDIS_URL` or `SESSION_REDIS_HOST` names another host, and only then is their password
+left out; a `SESSION_REDIS_URL` on the host `redis` gives its own password, written unencoded, and
+the stack refuses a percent-encoded one. Sessions kept anywhere else count for nothing here. The
+`local` stack runs it without one.
 
 It speaks plaintext, which is by design: its traffic stays on the compose network. Leave
 `*_REDIS_SSL=false` for it, even where the production examples set them to true, since those run

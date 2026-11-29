@@ -203,41 +203,45 @@ services:
       RATE_LIMITER_REDIS_PASSWORD: ${RATE_LIMITER_REDIS_PASSWORD:-}
       TASKIQ_REDIS_PASSWORD: ${TASKIQ_REDIS_PASSWORD:-}
       SESSION_REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD:-}
+      SESSION_BACKEND: ${SESSION_BACKEND:-}
       SESSION_REDIS_URL: ${SESSION_REDIS_URL:-}
       SESSION_REDIS_HOST: ${SESSION_REDIS_HOST:-}
     entrypoint:
       - sh
       - -c
       - |
-        session="$${SESSION_REDIS_PASSWORD:-}"
-        url="$${SESSION_REDIS_URL:-}"
-        if [ -n "$$url" ]; then
-          authority="$${url#*://}"
-          authority="$${authority%%/*}"
-          authority="$${authority%%\?*}"
-          case "$$authority" in
-            *@*) userinfo="$${authority%@*}" ;;
-            *) userinfo="" ;;
-          esac
-          hostport="$${authority##*@}"
-          case "$${hostport%%:*}" in
-            [Rr][Ee][Dd][Ii][Ss])
-              case "$$userinfo" in
-                *%*)
-                  echo "SESSION_REDIS_URL gives this stack's Redis a percent-encoded password: write it unencoded, or set SESSION_REDIS_HOST=redis and SESSION_REDIS_PASSWORD instead." >&2
-                  exit 1
-                  ;;
-                *:*) session="$${userinfo#*:}" ;;
-                *) session="" ;;
-              esac
-              ;;
-            *) session="" ;;
-          esac
-        else
-          case "$${SESSION_REDIS_HOST:-redis}" in
-            [Rr][Ee][Dd][Ii][Ss]) ;;
-            *) session="" ;;
-          esac
+        session=""
+        if [ "$${SESSION_BACKEND:-redis}" = redis ]; then
+          session="$${SESSION_REDIS_PASSWORD:-}"
+          url="$${SESSION_REDIS_URL:-}"
+          if [ -n "$$url" ]; then
+            authority="$${url#*://}"
+            authority="$${authority%%/*}"
+            authority="$${authority%%\?*}"
+            case "$$authority" in
+              *@*) userinfo="$${authority%@*}" ;;
+              *) userinfo="" ;;
+            esac
+            hostport="$${authority##*@}"
+            case "$${hostport%%:*}" in
+              [Rr][Ee][Dd][Ii][Ss])
+                case "$$userinfo" in
+                  *%*)
+                    echo "SESSION_REDIS_URL gives this stack's Redis a percent-encoded password: write it unencoded, or set SESSION_REDIS_HOST=redis and SESSION_REDIS_PASSWORD instead." >&2
+                    exit 1
+                    ;;
+                  *:*) session="$${userinfo#*:}" ;;
+                  *) session="" ;;
+                esac
+                ;;
+              *) session="" ;;
+            esac
+          else
+            case "$${SESSION_REDIS_HOST:-redis}" in
+              [Rr][Ee][Dd][Ii][Ss]) ;;
+              *) session="" ;;
+            esac
+          fi
         fi
         password="$${CACHE_REDIS_PASSWORD:-$${RATE_LIMITER_REDIS_PASSWORD:-$${TASKIQ_REDIS_PASSWORD:-$$session}}}"
         for value in "$${CACHE_REDIS_PASSWORD:-}" "$${RATE_LIMITER_REDIS_PASSWORD:-}" "$${TASKIQ_REDIS_PASSWORD:-}" "$$session"; do

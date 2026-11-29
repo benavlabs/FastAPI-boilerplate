@@ -142,6 +142,9 @@ CACHE_REDIS_SSL=false
 
 ### Background Tasks (Taskiq)
 
+These are the settings of a project generated with `taskiq.broker=redis`, the default; one on
+`taskiq.broker=rabbitmq` has the RabbitMQ settings instead, which the Background Tasks page lists:
+
 ```env
 # The taskiq.broker the project was generated with
 TASKIQ_BROKER_TYPE=redis

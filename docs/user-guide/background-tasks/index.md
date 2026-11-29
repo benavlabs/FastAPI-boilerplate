@@ -80,7 +80,8 @@ them the infrastructure is wired up and the task modules are yours to add.
 ## Configuration
 
 The relevant settings live in `TaskiqSettings` (`infrastructure/taskiq/settings.py`) and read from `backend/.env`.
-Only a project generated with `taskiq.broker=rabbitmq` has the RabbitMQ ones in its `.env.example`:
+Only a project generated with `taskiq.broker=rabbitmq` has the RabbitMQ ones in its `.env.example`,
+and only one generated with `taskiq.broker=redis`, the default, has the Redis ones:
 
 ```env
 # Broker selection
