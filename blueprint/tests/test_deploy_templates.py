@@ -1177,3 +1177,15 @@ def test_the_docker_page_says_which_credentials_the_production_stacks_require(se
     assert required
     assert all(f"`{name}`" in sentence for name in required)
     assert all(f"`{mode}`" in sentence for mode in PRODUCTION_MODES) and "`local`" not in sentence
+
+
+@pytest.mark.parametrize("container", APP_CONTAINERS)
+@pytest.mark.parametrize("mode", MODES)
+def test_the_docker_page_s_compose_env_names_the_broker_host_the_file_sets_for_rabbitmq(mode: str, container: str):
+    """The matching ``.env`` points the app at the Redis broker; on RabbitMQ the generated file points it itself."""
+    section = _docker_page_section("### Matching `.env` for Compose")
+    app = _compose(mode, services=(*TASKIQ_SERVICES, "rabbitmq"))["services"][container]["environment"]
+
+    assert app[HOST_SETTINGS["rabbitmq"]] == "rabbitmq"
+    assert f"`{HOST_SETTINGS['rabbitmq']}=rabbitmq`" in section and "`docker-compose.yml`" in section
+    assert "`taskiq.broker=rabbitmq`" in section and "`taskiq.broker=redis`" in section

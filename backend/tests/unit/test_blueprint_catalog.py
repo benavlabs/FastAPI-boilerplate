@@ -2484,26 +2484,7 @@ def test_a_chosen_service_s_settings_are_kept_only_where_it_is_chosen(choice: st
     assert naming <= {title for title, _, _ in holding}
 
 
-BROKER_PAGES = {
-    "docs/user-guide/configuration/environment-variables.md": True,
-    "docs/user-guide/background-tasks/index.md": True,
-    "docs/getting-started/configuration.md": False,
-    "docs/user-guide/configuration/index.md": False,
-}
-"""The pages that present ``.env.example``'s taskiq settings, and whether each shows the RabbitMQ block too."""
-
-
-@pytest.mark.parametrize(("page", "shows_rabbitmq"), BROKER_PAGES.items())
-def test_the_pages_that_copy_the_broker_settings_name_the_choice_that_keeps_them(page: str, shows_rabbitmq: bool):
-    """Only a project on the Redis broker has its settings in ``.env.example``, as only one on RabbitMQ has those."""
-    text = (REPO_ROOT / page).read_text()
-
-    assert re.search(r"^TASKIQ_REDIS_HOST=", text, re.M)
-    assert "`taskiq.broker=redis`" in text and "`taskiq.broker=rabbitmq`" in text
-    assert bool(re.search(r"^# TASKIQ_RABBITMQ_USER=", text, re.M)) is shows_rabbitmq
-
-
-@pytest.mark.parametrize(("choice", "prefix"), CHOSEN_SERVICES.items())
+@pytest.mark.parametrize(("choice", "prefix"), KEPT_ONLY_WHERE_CHOSEN.items())
 def test_every_page_that_sets_a_chosen_service_names_the_choice_that_brings_it(choice: str, prefix: str):
     """A page choosing the service, or setting its own settings, is speaking to a project generated
     with that choice, and has to say so, or a reader without it follows it to a service that isn't there."""
@@ -2514,8 +2495,85 @@ def test_every_page_that_sets_a_chosen_service_names_the_choice_that_brings_it(c
     pages = [page for page in _tracked(REPO_ROOT / "docs", "*.md") if page.name != "changelog.md"]
     setting_it = [page.relative_to(REPO_ROOT).as_posix() for page in pages if re.search(setting, page.read_text(), re.M)]
 
+    others = [
+        f"{feature}.{option}={other}"
+        for other in _catalog()["features"][feature]["options"][option]["choices"]
+        if other != value
+    ]
+    is_default = value == _catalog()["features"][feature]["options"][option]["default"]
+
     assert setting_it
     assert [page for page in setting_it if f"`{choice}`" not in (REPO_ROOT / page).read_text()] == []
+    assert (
+        not is_default
+        or [page for page in setting_it if not all(f"`{other}`" in (REPO_ROOT / page).read_text() for other in others)] == []
+    )
+
+
+def test_no_environment_example_chooses_the_broker():
+    """A project's broker is the one it was generated with, so an example for an environment that set
+    ``TASKIQ_BROKER_TYPE`` would switch a project on the other one."""
+    (variable,) = _catalog()["features"]["taskiq"]["options"]["broker"]["env"]
+    examples = [(page, block) for page, block in _env_blocks() if re.search(r"^ENVIRONMENT=", block, re.M)]
+
+    assert examples
+    assert [page for page, block in examples if re.search(rf"^#?\s*{variable}=", block, re.M)] == []
+
+
+def test_the_production_checklist_names_what_a_project_on_rabbitmq_sets_in_place_of_its_taskiq_lines():
+    """The checklist's Taskiq lines point a project on Redis at an external broker; one on RabbitMQ reaches its own
+    through the host, user and password it sets instead, or it stays on the defaults."""
+    note = next(
+        line for line in PRODUCTION_PAGE.read_text().splitlines() if line.startswith("- **") and "`taskiq.broker=redis`" in line
+    )
+
+    assert all(f"`TASKIQ_RABBITMQ_{name}`" in note for name in ("HOST", "USER", "PASSWORD"))
+    assert "`taskiq.broker=rabbitmq`" in note
+
+
+def _left_for_production() -> dict[str, str]:
+    """The settings ``.env.example`` shows commented out under a line saying production must set them, each with
+    the default the app falls back to when it is left unset."""
+    fields = importlib.import_module("src.infrastructure.config.settings").Settings.model_fields
+    lines = ENV_EXAMPLE.read_text().splitlines()
+    left = {}
+    for number, line in enumerate(lines):
+        if not (shown := re.fullmatch(r"# ([A-Z][A-Z0-9_]*)=", line)):
+            continue
+        above = list(itertools.takewhile(lambda line: line.startswith("#"), reversed(lines[:number])))
+        if any("production must set" in comment.lower() for comment in above):
+            left[shown[1]] = str(fields[shown[1]].default)
+
+    return left
+
+
+def _unquoted(value: str) -> str:
+    """A value as a reader of the file takes it: an unquoted trailing comment dropped, as compose drops it, then the
+    surrounding space and one layer of matching quotes taken off, as the app takes them."""
+    value = re.split(r"\s+#", value, maxsplit=1)[0].strip() if value[:1] not in "'\"" else value.strip()
+    return value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"" else value
+
+
+def test_no_docs_block_sets_a_credential_the_example_leaves_unset_to_its_default():
+    """A block that sets one of them live to its default disagrees with the example, which leaves it unset so the
+    production stacks stop for it; one shown commented out sits under the same line the example puts it under."""
+    left = _left_for_production()
+    showing_the_default = []
+    unexplained = []
+    for page, block in _env_blocks():
+        lines = block.splitlines()
+        for number, line in enumerate(lines):
+            if (live := re.fullmatch(r"([A-Z][A-Z0-9_]*)=(.*)", line)) and live[1] in left:
+                if _unquoted(live[2]) == left[live[1]]:
+                    showing_the_default.append((page, line))
+            if (shown := re.fullmatch(r"# ([A-Z][A-Z0-9_]*)=", line)) and shown[1] in left:
+                above = list(itertools.takewhile(lambda line: line.startswith("#"), reversed(lines[:number])))
+                if not any("production must set" in comment.lower() and left[shown[1]] in comment for comment in above):
+                    unexplained.append((page, line))
+
+    assert set(left) == {"POSTGRES_PASSWORD", "TASKIQ_RABBITMQ_USER", "TASKIQ_RABBITMQ_PASSWORD"}
+    assert showing_the_default == []
+    assert unexplained == []
 
 
 @pytest.mark.parametrize(("choice", "prefix"), CHOSEN_SERVICES.items())

@@ -97,6 +97,10 @@ RATE_LIMITER_REDIS_HOST=redis
 TASKIQ_REDIS_HOST=redis
 ```
 
+`TASKIQ_REDIS_HOST` is for a project generated with `taskiq.broker=redis`, the default; for one generated
+with `taskiq.broker=rabbitmq`, the generated `docker-compose.yml` sets `TASKIQ_RABBITMQ_HOST=rabbitmq` on the
+app containers itself.
+
 If you also use the host machine to reach Postgres/Redis directly (e.g. for a local dev tool), keep `localhost` working by exposing those ports as the example does (`127.0.0.1:5432:5432`, `127.0.0.1:6379:6379`). The `127.0.0.1:` prefix keeps a password-less dev database off the rest of the network.
 
 ## Service Reference

@@ -167,7 +167,8 @@ The boilerplate uses async PostgreSQL via `asyncpg`.
 ```env
 # backend/.env
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+# Production must set this; left unset, the local stack and the app use postgres
+# POSTGRES_PASSWORD=
 # "localhost" here, or "postgres" for Docker Compose
 POSTGRES_SERVER=localhost
 POSTGRES_PORT=5432

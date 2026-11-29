@@ -30,6 +30,10 @@ The boilerplate already changes its own behavior based on `ENVIRONMENT`. You don
 
 The logging behavior is driven by `src/infrastructure/logging/config.py`. The security validator lives in `src/infrastructure/security/`.
 
+The `TASKIQ_REDIS_*` lines in the examples below are for a project generated with `taskiq.broker=redis`, the
+default; one generated with `taskiq.broker=rabbitmq` sets `TASKIQ_RABBITMQ_*` instead. None of them sets
+`TASKIQ_BROKER_TYPE`, which stays the broker the project was generated with.
+
 ## Development
 
 For day-to-day local development.
@@ -44,7 +48,8 @@ VERSION=0.1.0-dev
 
 # Database (local Postgres or Docker Compose)
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+# Production must set this; left unset, the local stack and the app use postgres
+# POSTGRES_PASSWORD=
 POSTGRES_DB=myapp_dev
 # "localhost" here, or "postgres" with Docker Compose
 POSTGRES_SERVER=localhost

@@ -203,6 +203,15 @@ ___
 
 #### Fixed
 
+- **The docs show the credentials and the broker settings as `.env.example` does.** The development
+  and reference blocks on the Installation, Database and Environment-Specific pages showed
+  `POSTGRES_PASSWORD=postgres` live, where the example leaves it unset under a line saying
+  production must set it; they show it the same way now. The Production checklist, the Docker
+  page's compose `.env` and the Environment-Specific examples say their `TASKIQ_REDIS_*` lines are
+  for `taskiq.broker=redis`, and the checklist no longer sets `TASKIQ_BROKER_TYPE=redis`, which
+  switched a project on RabbitMQ to Redis. Tests find every page and block that sets these rather
+  than keeping a list.
+
 - **Every Redis block in the docs shows its TLS setting.** A block that gives a connection's port,
   password or database, or a session's own host, now shows `CACHE_REDIS_SSL`, `RATE_LIMITER_REDIS_SSL`,
   `TASKIQ_REDIS_SSL` or a commented `SESSION_REDIS_SSL` beside it: on the caching, rate limiting,

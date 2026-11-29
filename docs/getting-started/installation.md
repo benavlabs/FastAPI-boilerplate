@@ -238,7 +238,8 @@ ENVIRONMENT=development
 
 # Database
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+# Production must set this; left unset, the local stack and the app use postgres
+# POSTGRES_PASSWORD=
 POSTGRES_DB=postgres
 # Use "localhost" without Docker
 POSTGRES_SERVER=postgres
