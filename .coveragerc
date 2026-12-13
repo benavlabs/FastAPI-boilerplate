@@ -1,0 +1,8 @@
+[run]
+omit =
+    */modules/user/admin.py
+    */modules/user/routes.py
+    */modules/user/dependencies.py
+
+[report]
+fail_under = 80
