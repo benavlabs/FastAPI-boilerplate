@@ -14,6 +14,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
 
       - name: Install project dependencies
         run: uv sync --all-packages --all-extras
@@ -22,7 +24,7 @@ jobs:
         run: uv pip install pytest pytest-asyncio pytest-cov
 
       - name: Run unit tests with coverage
-        run: uv run --no-sync pytest tests/unit --cov=backend/src/modules/user --cov-report=term-missing --cov-report=html
+        run: uv run --no-sync python -m pytest tests/unit --cov=backend/src/modules/user --cov-report=term-missing --cov-report=html
 
       - name: Upload coverage report
         if: always()
