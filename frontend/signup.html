@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign Up — MIST BLITZ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Red+Hat+Mono:wght@500&family=Viga&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/common.css">
+  <link rel="stylesheet" href="static/signup.css">
+  <script type="module" src="js/signup.js"></script>
+</head>
+<body class="auth-page">
+  <main class="auth-container">
+    <h1 class="brand">MIST <span>BLITZ</span></h1>
+
+    <section class="card" aria-labelledby="signup-heading">
+      <header class="card-header">
+        <h2 id="signup-heading">Create account</h2>
+      </header>
+
+      <form id="signup-form" class="auth-form">
+        <label class="field">
+          <span class="field-label">Full name</span>
+          <input class="input" type="text" name="fullname" autocomplete="name" placeholder="e.g. Arifur Rahman" required>
+        </label>
+
+        <label class="field">
+          <span class="field-label">Email</span>
+          <input class="input" type="email" name="email" autocomplete="email" inputmode="email" placeholder="name@mistblitz.com" required>
+        </label>
+
+        <div class="form-row">
+          <label class="field">
+            <span class="field-label">Password</span>
+            <input class="input" type="password" name="password" autocomplete="new-password" placeholder="Create password" required>
+          </label>
+          <label class="field">
+            <span class="field-label">Re-enter password</span>
+            <input class="input" type="password" name="confirm_password" autocomplete="new-password" placeholder="Confirm password" required>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label class="field">
+            <span class="field-label">Team</span>
+            <select class="select" name="team" required>
+              <option value="" disabled selected>Select team</option>
+              <option value="chassis-aero">Chassis &amp; Aerodynamics</option>
+              <option value="suspension">Suspension, Steering &amp; Braking</option>
+              <option value="powertrain">Powertrain</option>
+              <option value="electronics-daq">Electronics &amp; DAQ</option>
+              <option value="management">Management</option>
+              <option value="media-docs">Media &amp; Documentation</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Position</span>
+            <select class="select" name="position" required>
+              <option value="" disabled selected>Select position</option>
+              <option value="team-lead">Team Lead</option>
+              <option value="division-lead">Division Lead</option>
+              <option value="senior-engineer">Senior Engineer</option>
+              <option value="junior-engineer">Junior Engineer</option>
+              <option value="operations">Operations Member</option>
+            </select>
+          </label>
+        </div>
+
+        <p id="form-status" class="notice" role="status" hidden></p>
+
+        <button type="submit" class="btn-primary">Create account</button>
+      </form>
+
+      <footer class="card-footer">
+        <span>Already have an account?</span>
+        <a href="login.html" class="text-link">Sign in</a>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

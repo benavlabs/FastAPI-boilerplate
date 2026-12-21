@@ -1,0 +1,36 @@
+/* Styles specific to login.html */
+
+.field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-header .text-link {
+  font-size: 12px;
+}
+
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrap .input {
+  padding-right: 40px;
+}
+
+.password-wrap .btn-icon {
+  position: absolute;
+  right: 4px;
+}
+
+[data-toggle-password] .icon-hide,
+[data-toggle-password][aria-pressed="true"] .icon-show {
+  display: none;
+}
+
+[data-toggle-password][aria-pressed="true"] .icon-hide {
+  display: block;
+}
