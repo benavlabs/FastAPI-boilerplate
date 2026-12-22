@@ -21,6 +21,9 @@ from ..infrastructure.taskiq.lifecycle import lifecycle as taskiq_lifecycle
 from ..interfaces.admin.initialize import install as admin_install
 from ..modules.api_keys.install import install as api_keys_install
 from ..modules.api_keys.routes import router as api_keys_router
+
+# Frontend router
+from ..modules.frontend.routes import router as frontend_router
 from ..modules.rate_limit.routes import router as rate_limits_router
 from ..modules.rate_limit.routes import user_rate_limits_router
 from ..modules.role.routes import permissions_router, user_roles_router
@@ -41,7 +44,13 @@ ROUTER_MOUNTS: tuple[RouterMount, ...] = (
     RouterMount(permissions_router, "/permissions", throttled=True),
     RouterMount(roles_router, "/roles", throttled=True),
 )
-ROOT_ROUTERS: tuple[APIRouter, ...] = accounts_root_routers
+
+# Root-level routers are mounted without the /api/v1 prefix.
+ROOT_ROUTERS: tuple[APIRouter, ...] = (
+    *accounts_root_routers,
+    frontend_router,
+)
+
 API_THROTTLE: tuple[Any, ...] = (Depends(api_rate_limit_dependency),)
 LIFECYCLES: tuple[Lifecycle, ...] = (
     accounts_lifecycle,
